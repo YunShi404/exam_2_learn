@@ -42,6 +42,7 @@ add_executable(${CMAKE_PROJECT_NAME}
         component/remote/remote.c
         component/PID/pid.c
         component/attitude/attitude.c
+        component/debug_port/debug_port.c
 )
 
 # Add STM32CubeMX generated sources
@@ -69,6 +70,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         component/remote
         component/PID
         component/attitude
+        component/debug_port
 )
 
 # Add project symbols (macros)

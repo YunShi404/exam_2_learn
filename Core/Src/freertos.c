@@ -32,6 +32,7 @@
 #include "imu.h"
 #include "pid.h"
 #include "remote.h"
+#include "debug_port.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -83,6 +84,7 @@ const osThreadAttr_t myTask02_attributes = {
 void StartDefaultTask(void *argument);
 void StartTask02(void *argument);
 
+extern void MX_USB_DEVICE_Init(void);
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 
 /**
@@ -138,6 +140,8 @@ void MX_FREERTOS_Init(void) {
 /* USER CODE END Header_StartDefaultTask */
 void StartDefaultTask(void *argument)
 {
+  /* init code for USB_DEVICE */
+  MX_USB_DEVICE_Init();
   /* USER CODE BEGIN StartDefaultTask */
 
   PID_Init(&speed_pid, 10, 0, 0, 0.001, 600, 10000);
@@ -184,19 +188,23 @@ void StartDefaultTask(void *argument)
       last_statu = statu;
       osDelay(1);
     }
-    /* USER CODE END StartDefaultTask */
+  /* USER CODE END StartDefaultTask */
 }
 
-  /* USER CODE BEGIN Header_StartTask02 */
+/* USER CODE BEGIN Header_StartTask02 */
   /**
   * @brief Function implementing the myTask02 thread.
   * @param argument: Not used
   * @retval None
   */
-  /* USER CODE END Header_StartTask02 */
-  void StartTask02(void *argument)
-  {
-    /* USER CODE BEGIN StartTask02 */
+/* USER CODE END Header_StartTask02 */
+void StartTask02(void *argument)
+{
+  /* USER CODE BEGIN StartTask02 */
+    uint8_t usb_data[64];
+    int usb_length;
+
+    Debug_Init(DEBUG_PORT_USB, UART_1);
     // Attitude attitude;
     // Attitude_Init(&attitude);
     /* Infinite loop */
@@ -215,11 +223,19 @@ void StartDefaultTask(void *argument)
       goal = 3 * remote_data_a.ch0;
       real = GM6020_motor_status_a.speed_rpm;
       UART_printf_Transmit(1, "%d, %f, %d, %d, %d, %d\n", goal, output, real, can[1].online, remote_data_a.online, GM6020_motor_status_a.online/*attitude.roll, attitude.pitch, attitude.yaw*/);
+
+      usb_length = Debug_Read(usb_data, sizeof(usb_data));
+      if (usb_length > 0)
+      {
+        Debug_Send(usb_data, (uint16_t)usb_length);
+      }
+      Debug_Printf("%d, %f, %d, %d, %d, %d\n", goal, output, real, can[1].online, remote_data_a.online, GM6020_motor_status_a.online);
       osDelay(20);
     }
-    /* USER CODE END StartTask02 */
-  }
-  /* Private application code --------------------------------------------------*/
-  /* USER CODE BEGIN Application */
+  /* USER CODE END StartTask02 */
+}
 
-  /* USER CODE END Application */
+/* Private application code --------------------------------------------------*/
+/* USER CODE BEGIN Application */
+
+/* USER CODE END Application */
