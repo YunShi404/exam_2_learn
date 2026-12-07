@@ -42,10 +42,43 @@ add_executable(${CMAKE_PROJECT_NAME}
         component/remote/remote.c
         component/PID/pid.c
         component/attitude/attitude.c
+        bsp/usb/usb_cdc.c
+        bsp/usb/usb_config.h
+        bsp/usb/usb_cdc.h
+        bsp/W25Q64_Flash/W25Q64_Flash.c
+        bsp/W25Q64_Flash/W25Q64_Flash.h
+        FlashDB/src/fdb.c
+        FlashDB/src/fdb_kvdb.c
+        FlashDB/src/fdb_utils.c
+        FlashDB/port/fal/src/fal.c
+        FlashDB/port/fal/src/fal_flash.c
+        FlashDB/port/fal/src/fal_partition.c
+        FlashDB/user/fal_flash_w25q64_port.c
 )
 
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
+
+# Keep CubeMX's generated HAL IRQ symbol in the build without colliding with
+# CherryUSB's OTG_HS_IRQHandler. The renamed handler is intentionally unused.
+set_source_files_properties(
+        ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/stm32h7xx_it.c
+        PROPERTIES
+        COMPILE_DEFINITIONS "OTG_HS_IRQHandler=HAL_OTG_HS_IRQHandler_Unused"
+)
+
+set(CONFIG_CHERRYUSB_DEVICE 1)
+set(CONFIG_CHERRYUSB_DEVICE_CDC_ACM 1)
+set(CONFIG_CHERRYUSB_DEVICE_DWC2_ST 1)
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/cherryUSB/CherryUSB/cherryusb.cmake)
+
+# Project headers must win over same-named headers from third-party libraries.
+# Core/Inc and CherryUSB/common both contain usb_otg.h. Without BEFORE, the
+# compiler picks CherryUSB's header and misses CubeMX's PCD declarations.
+target_include_directories(${CMAKE_PROJECT_NAME} BEFORE PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/Core/Inc
+)
 
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
@@ -55,6 +88,7 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
+        ${cherryusb_srcs}
 )
 
 # Add include paths
@@ -69,6 +103,13 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         component/remote
         component/PID
         component/attitude
+        cherryUSB/CherryUSB
+        bsp/usb
+        ${cherryusb_incs}
+        FlashDB/inc
+        FlashDB/user
+        FlashDB/port/fal/inc
+        bsp/W25Q64_Flash
 )
 
 # Add project symbols (macros)

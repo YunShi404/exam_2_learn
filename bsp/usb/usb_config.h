@@ -1,0 +1,24 @@
+//
+// Created by 30547 on 2026/12/4.
+//
+
+#ifndef EXAM_2_LEARN_USB_CONFIG_H
+#define EXAM_2_LEARN_USB_CONFIG_H
+
+#define CONFIG_USBDEV_MAX_BUS             1U
+#define CONFIG_USBDEV_ADVANCE_DESC
+#define CONFIG_USBDEV_REQUEST_BUFFER_LEN  512U
+#define CONFIG_USB_ALIGN_SIZE             4U
+
+#define CONFIG_USBHOST_MAX_EHPORTS          4U
+#define CONFIG_USBHOST_MAX_INTERFACES       8U
+#define CONFIG_USBHOST_MAX_INTF_ALTSETTINGS 2U
+#define CONFIG_USBHOST_MAX_ENDPOINTS        4U
+#define CONFIG_USBHOST_DEV_NAMELEN          16U
+
+#define CONFIG_USB_DBG_LEVEL              0
+#define CONFIG_USB_PRINTF(...)            ((void)0)
+
+#define USB_NOCACHE_RAM_SECTION
+
+#endif

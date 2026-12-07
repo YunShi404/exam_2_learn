@@ -23,9 +23,12 @@
 #include "bdma.h"
 #include "dma.h"
 #include "fdcan.h"
+#include "mdma.h"
+#include "octospi.h"
 #include "spi.h"
 #include "tim.h"
 #include "usart.h"
+#include "usb_otg.h"
 #include "gpio.h"
 
 /* Private includes ----------------------------------------------------------*/
@@ -40,7 +43,11 @@
 #include "remote.h"
 #include "attitude.h"
 #include "can.h"
+#include "fdb_def.h"
+#include "flashdb.h"
 #include "pid.h"
+#include "usb_cdc.h"
+#include "W25Q64_Flash.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -81,6 +88,7 @@ static void uart_rx_callback(uint8_t *data, uint16_t length)
 
     UART_data_process_over(UART_1);
 }
+struct fdb_kvdb g_kvdb;
 /* USER CODE END 0 */
 
 /**
@@ -122,18 +130,45 @@ int main(void)
   MX_GPIO_Init();
   MX_BDMA_Init();
   MX_DMA_Init();
+  MX_MDMA_Init();
   MX_SPI6_Init();
   MX_TIM12_Init();
   MX_USART1_UART_Init();
   MX_FDCAN1_Init();
   MX_SPI2_Init();
   MX_UART5_Init();
+  MX_USB_OTG_HS_PCD_Init();
+  MX_OCTOSPI1_Init();
   /* USER CODE BEGIN 2 */
+  if (USB_CDC_Init() != USB_CDC_OK)
+  {
+    Error_Handler();
+  }
   LED_Init();
   Motor_Init(FDCAN_1, &hfdcan1, GM6020);
   UART_Init(UART_5, &huart5, Remote_rx);//遥控器
   UART_Init(UART_1, &huart1, uart_rx_callback);//vofa
   BMI088_init();
+  fdb_err_t ret;
+  ret = fdb_kvdb_init(&g_kvdb, "waiting_for_rename", W25Q64_KVDB_PART_NAME, NULL, NULL);
+  if (ret != FDB_NO_ERR)
+  {
+    LED(200,0,0);//aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    HAL_Delay(500);
+    LED(200,0,0);
+    HAL_Delay(500);
+    LED(200,0,0);
+    HAL_Delay(500);
+    LED(200,0,0);
+    HAL_Delay(500);
+    LED(200,0,0);
+    HAL_Delay(500);
+    LED(200,0,0);
+    HAL_Delay(500);
+    LED(200,0,0);
+    HAL_Delay(500);
+    LED(200,0,0);
+  }
   /* USER CODE END 2 */
 
   /* Init scheduler */
@@ -180,8 +215,9 @@ void SystemClock_Config(void)
   /** Initializes the RCC Oscillators according to the specified parameters
   * in the RCC_OscInitTypeDef structure.
   */
-  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI48|RCC_OSCILLATORTYPE_HSE;
   RCC_OscInitStruct.HSEState = RCC_HSE_ON;
+  RCC_OscInitStruct.HSI48State = RCC_HSI48_ON;
   RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
   RCC_OscInitStruct.PLL.PLLM = 2;

@@ -184,19 +184,19 @@ void StartDefaultTask(void *argument)
       last_statu = statu;
       osDelay(1);
     }
-    /* USER CODE END StartDefaultTask */
+  /* USER CODE END StartDefaultTask */
 }
 
-  /* USER CODE BEGIN Header_StartTask02 */
+/* USER CODE BEGIN Header_StartTask02 */
   /**
   * @brief Function implementing the myTask02 thread.
   * @param argument: Not used
   * @retval None
   */
-  /* USER CODE END Header_StartTask02 */
-  void StartTask02(void *argument)
-  {
-    /* USER CODE BEGIN StartTask02 */
+/* USER CODE END Header_StartTask02 */
+void StartTask02(void *argument)
+{
+  /* USER CODE BEGIN StartTask02 */
     // Attitude attitude;
     // Attitude_Init(&attitude);
     /* Infinite loop */
@@ -217,9 +217,11 @@ void StartDefaultTask(void *argument)
       UART_printf_Transmit(1, "%d, %f, %d, %d, %d, %d\n", goal, output, real, can[1].online, remote_data_a.online, GM6020_motor_status_a.online/*attitude.roll, attitude.pitch, attitude.yaw*/);
       osDelay(20);
     }
-    /* USER CODE END StartTask02 */
-  }
-  /* Private application code --------------------------------------------------*/
-  /* USER CODE BEGIN Application */
+  /* USER CODE END StartTask02 */
+}
 
-  /* USER CODE END Application */
+/* Private application code --------------------------------------------------*/
+/* USER CODE BEGIN Application */
+
+/* USER CODE END Application */
+

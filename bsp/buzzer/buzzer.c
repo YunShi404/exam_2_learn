@@ -18,6 +18,6 @@ void buzzer(int Hz, uint8_t volume)
     else
     {
         HAL_TIM_PWM_Stop(&htim12, TIM_CHANNEL_2);
-        LED(0,230,0);
+        LED(0,80,0);
     }
 }
