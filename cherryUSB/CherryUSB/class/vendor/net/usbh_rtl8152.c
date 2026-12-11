@@ -12,23 +12,13 @@
 
 #define DEV_FORMAT "/dev/rtl8152"
 
-#if CONFIG_USBHOST_RTL8152_ETH_MAX_RX_SIZE > (16 * 1024)
-#error "CONFIG_USBHOST_RTL8152_ETH_MAX_RX_SIZE must be less than 16K"
-#endif
-
-struct rtl8152_notification {
-    uint16_t status;
-} __PACKED;
-
 static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t g_rtl8152_rx_buffer[USB_ALIGN_UP(CONFIG_USBHOST_RTL8152_ETH_MAX_RX_SIZE, CONFIG_USB_ALIGN_SIZE)];
 static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t g_rtl8152_tx_buffer[USB_ALIGN_UP(CONFIG_USBHOST_RTL8152_ETH_MAX_TX_SIZE, CONFIG_USB_ALIGN_SIZE)];
-static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t g_rtl8152_intr_buffer[USB_ALIGN_UP(sizeof(struct rtl8152_notification), CONFIG_USB_ALIGN_SIZE)];
+static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t g_rtl8152_inttx_buffer[USB_ALIGN_UP(2, CONFIG_USB_ALIGN_SIZE)];
 
 static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t g_rtl8152_buf[USB_ALIGN_UP(32, CONFIG_USB_ALIGN_SIZE)];
 
 static struct usbh_rtl8152 g_rtl8152_class;
-
-static void usbh_rtl8152_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV);
 
 #define RTL8152_REQ_GET_REGS 0x05
 #define RTL8152_REQ_SET_REGS 0x05
@@ -957,24 +947,25 @@ static int usbh_rtl8152_read_regs(struct usbh_rtl8152 *rtl8152_class,
                                   uint16_t size,
                                   void *data)
 {
-    struct usb_setup_packet setup;
+    struct usb_setup_packet *setup;
     int ret;
 
     if (!rtl8152_class || !rtl8152_class->hport) {
         return -USB_ERR_INVAL;
     }
+    setup = rtl8152_class->hport->setup;
 
-    setup.bmRequestType = USB_REQUEST_DIR_IN | USB_REQUEST_VENDOR | USB_REQUEST_RECIPIENT_DEVICE;
-    setup.bRequest = RTL8152_REQ_GET_REGS;
-    setup.wValue = value;
-    setup.wIndex = index;
-    setup.wLength = size;
+    setup->bmRequestType = USB_REQUEST_DIR_IN | USB_REQUEST_VENDOR | USB_REQUEST_RECIPIENT_DEVICE;
+    setup->bRequest = RTL8152_REQ_GET_REGS;
+    setup->wValue = value;
+    setup->wIndex = index;
+    setup->wLength = size;
 
-    ret = usbh_control_transfer(rtl8152_class->hport, &setup, g_rtl8152_buf);
-    if (ret < size) {
+    ret = usbh_control_transfer(rtl8152_class->hport, setup, g_rtl8152_buf);
+    if (ret < 8) {
         return ret;
     }
-    memcpy(data, g_rtl8152_buf, size);
+    memcpy(data, g_rtl8152_buf, MIN(ret - 8, size));
 
     return ret;
 }
@@ -985,20 +976,21 @@ static int usbh_rtl8152_write_regs(struct usbh_rtl8152 *rtl8152_class,
                                    uint16_t size,
                                    void *data)
 {
-    struct usb_setup_packet setup;
+    struct usb_setup_packet *setup;
 
     if (!rtl8152_class || !rtl8152_class->hport) {
         return -USB_ERR_INVAL;
     }
+    setup = rtl8152_class->hport->setup;
 
-    setup.bmRequestType = USB_REQUEST_DIR_OUT | USB_REQUEST_VENDOR | USB_REQUEST_RECIPIENT_DEVICE;
-    setup.bRequest = RTL8152_REQ_SET_REGS;
-    setup.wValue = value;
-    setup.wIndex = index;
-    setup.wLength = size;
+    setup->bmRequestType = USB_REQUEST_DIR_OUT | USB_REQUEST_VENDOR | USB_REQUEST_RECIPIENT_DEVICE;
+    setup->bRequest = RTL8152_REQ_SET_REGS;
+    setup->wValue = value;
+    setup->wIndex = index;
+    setup->wLength = size;
 
     memcpy(g_rtl8152_buf, data, size);
-    return usbh_control_transfer(rtl8152_class->hport, &setup, g_rtl8152_buf);
+    return usbh_control_transfer(rtl8152_class->hport, setup, g_rtl8152_buf);
 }
 
 static int generic_ocp_read(struct usbh_rtl8152 *tp, uint16_t index, uint16_t size,
@@ -1973,40 +1965,22 @@ int r8152_write_hwaddr(struct usbh_rtl8152 *tp, unsigned char *mac)
     return 0;
 }
 
-static void usbh_rtl8152_rx_complete(void *arg, int nbytes)
+int usbh_rtl8152_get_connect_status(struct usbh_rtl8152 *rtl8152_class)
 {
-    struct usbh_rtl8152 *rtl8152_class = (struct usbh_rtl8152 *)arg;
+    int ret;
 
-    (void)nbytes;
-    usb_osal_sem_give(rtl8152_class->rx_sem);
-}
-
-static void usbh_rtl8152_intr_complete(void *arg, int nbytes)
-{
-    struct usbh_rtl8152 *rtl8152_class = (struct usbh_rtl8152 *)arg;
-    struct rtl8152_notification *notification = (struct rtl8152_notification *)g_rtl8152_intr_buffer;
-
-    if (nbytes < 0) {
-        USB_LOG_ERR("int transfer error: %d\r\n", nbytes);
-        return;
+    usbh_int_urb_fill(&rtl8152_class->intin_urb, rtl8152_class->hport, rtl8152_class->intin, g_rtl8152_inttx_buffer, 2, USB_OSAL_WAITING_FOREVER, NULL, NULL);
+    ret = usbh_submit_urb(&rtl8152_class->intin_urb);
+    if (ret < 0) {
+        return ret;
     }
 
-    if (nbytes >= (int)sizeof(struct rtl8152_notification)) {
-        if (notification->status & INTR_LINK) {
-            if (rtl8152_class->link_state == USBH_RTL8152_LINK_STATE_DOWN) {
-                rtl8152_class->link_state = USBH_RTL8152_LINK_STATE_PENDING_UP;
-                usb_osal_sem_give(rtl8152_class->link_sem);
-            }
-        } else if (rtl8152_class->link_state == USBH_RTL8152_LINK_STATE_UP) {
-            rtl8152_class->link_state = USBH_RTL8152_LINK_STATE_PENDING_DOWN;
-            usb_osal_sem_give(rtl8152_class->rx_sem);
-            usb_osal_sem_give(rtl8152_class->link_sem);
-        }
+    if (g_rtl8152_inttx_buffer[0] & INTR_LINK) {
+        rtl8152_class->connect_status = true;
+    } else {
+        rtl8152_class->connect_status = false;
     }
-
-    usbh_int_urb_fill(&rtl8152_class->intin_urb, rtl8152_class->hport, rtl8152_class->intin,
-                      g_rtl8152_intr_buffer, sizeof(struct rtl8152_notification), 0, usbh_rtl8152_intr_complete, rtl8152_class);
-    usbh_submit_urb(&rtl8152_class->intin_urb);
+    return 0;
 }
 
 static int usbh_rtl8152_connect(struct usbh_hubport *hport, uint8_t intf)
@@ -2022,14 +1996,13 @@ static int usbh_rtl8152_connect(struct usbh_hubport *hport, uint8_t intf)
     rtl8152_class->hport = hport;
     rtl8152_class->intf = intf;
 
-    usbh_set_intf_data(hport, intf, rtl8152_class);
+    hport->config.intf[intf].priv = rtl8152_class;
 
     rtl8152_class->version = usbh_rtl8152_get_version(rtl8152_class);
 
     if (rtl8152_class->version == RTL_VER_UNKNOWN) {
         USB_LOG_ERR("Unknown version 0x%04x\r\n", rtl8152_class->version);
-        ret = -USB_ERR_NOTSUPP;
-        goto errout;
+        return -USB_ERR_NOTSUPP;
     } else {
         USB_LOG_INFO("rtl8152 version 0x%04x\r\n", rtl8152_class->version);
     }
@@ -2065,26 +2038,21 @@ static int usbh_rtl8152_connect(struct usbh_hubport *hport, uint8_t intf)
 
     rtl8152_class->saved_wolopts = __rtl_get_wol(rtl8152_class);
     if (rtl_ops_init(rtl8152_class) < 0) {
-        ret = -USB_ERR_NODEV;
-        goto errout;
+        return -USB_ERR_NODEV;
     }
 
     rtl8152_class->rtl_ops.init(rtl8152_class);
     rtl8152_class->rtl_ops.up(rtl8152_class);
 
-    /* Configure the PHY once; restarting autonegotiation on Link Up drops the link. */
-    rtl8152_set_speed(rtl8152_class, AUTONEG_ENABLE, rtl8152_class->supports_gmii ? SPEED_1000 : SPEED_100, DUPLEX_FULL);
-
     if (rtl8152_class->rx_buf_sz > CONFIG_USBHOST_RTL8152_ETH_MAX_RX_SIZE) {
         USB_LOG_ERR("rx_buf_sz is overflow, default is %d\r\n", (unsigned int)CONFIG_USBHOST_RTL8152_ETH_MAX_RX_SIZE);
-        ret = -USB_ERR_NOMEM;
-        goto errout;
+        return -USB_ERR_NOMEM;
     }
 
     memset(mac_buffer, 0, 12);
     ret = usbh_get_string_desc(rtl8152_class->hport, 3, (uint8_t *)mac_buffer, 12);
     if (ret < 0) {
-        goto errout;
+        return ret;
     }
 
     for (int i = 0, j = 0; i < 12; i += 2, j++) {
@@ -2099,7 +2067,7 @@ static int usbh_rtl8152_connect(struct usbh_hubport *hport, uint8_t intf)
 
     r8152_write_hwaddr(rtl8152_class, rtl8152_class->mac);
 
-    USB_LOG_INFO("MAC address %02x:%02x:%02x:%02x:%02x:%02x\r\n",
+    USB_LOG_INFO("RTL8152 MAC address %02x:%02x:%02x:%02x:%02x:%02x\r\n",
                  rtl8152_class->mac[0],
                  rtl8152_class->mac[1],
                  rtl8152_class->mac[2],
@@ -2114,8 +2082,7 @@ static int usbh_rtl8152_connect(struct usbh_hubport *hport, uint8_t intf)
             if (ep_desc->bEndpointAddress & 0x80) {
                 USBH_EP_INIT(rtl8152_class->intin, ep_desc);
             } else {
-                ret = -USB_ERR_NOTSUPP;
-                goto errout;
+                return -USB_ERR_NOTSUPP;
             }
         } else {
             if (ep_desc->bEndpointAddress & 0x80) {
@@ -2130,160 +2097,135 @@ static int usbh_rtl8152_connect(struct usbh_hubport *hport, uint8_t intf)
 
     USB_LOG_INFO("Register RTL8152 Class:%s\r\n", hport->config.intf[intf].devname);
 
-    rtl8152_class->link_sem = usb_osal_sem_create(0);
-    if (rtl8152_class->link_sem == NULL) {
-        ret = -USB_ERR_NOMEM;
-        goto errout;
-    }
-
-    rtl8152_class->rx_sem = usb_osal_sem_create(0);
-    if (rtl8152_class->rx_sem == NULL) {
-        ret = -USB_ERR_NOMEM;
-        goto errout;
-    }
-
-    rtl8152_class->thread = usb_osal_thread_create("usbh_rtl8152", CONFIG_USBHOST_NET_THREAD_STACKSIZE,
-                                                   CONFIG_USBHOST_NET_THREAD_PRIO, usbh_rtl8152_thread, NULL);
-    if (rtl8152_class->thread == NULL) {
-        ret = -USB_ERR_NOMEM;
-        goto errout;
-    }
-
     usbh_rtl8152_run(rtl8152_class);
-    usbh_int_urb_fill(&rtl8152_class->intin_urb, rtl8152_class->hport, rtl8152_class->intin,
-                      g_rtl8152_intr_buffer, sizeof(struct rtl8152_notification), 0, usbh_rtl8152_intr_complete, rtl8152_class);
-    usbh_submit_urb(&rtl8152_class->intin_urb);
     return 0;
-errout:
-    if (rtl8152_class->rx_sem) {
-        usb_osal_sem_delete(rtl8152_class->rx_sem);
-    }
-    if (rtl8152_class->link_sem) {
-        usb_osal_sem_delete(rtl8152_class->link_sem);
-    }
-    usbh_set_intf_data(hport, intf, NULL);
-    memset(rtl8152_class, 0, sizeof(struct usbh_rtl8152));
-    return ret;
 }
 
 static int usbh_rtl8152_disconnect(struct usbh_hubport *hport, uint8_t intf)
 {
     int ret = 0;
 
-    struct usbh_rtl8152 *rtl8152_class = (struct usbh_rtl8152 *)usbh_get_intf_data(hport, intf);
+    struct usbh_rtl8152 *rtl8152_class = (struct usbh_rtl8152 *)hport->config.intf[intf].priv;
 
-    rtl8152_class->link_state = USBH_RTL8152_LINK_STATE_DOWN;
+    if (rtl8152_class) {
+        if (rtl8152_class->bulkin) {
+            usbh_kill_urb(&rtl8152_class->bulkin_urb);
+        }
 
-    usbh_kill_urb(&rtl8152_class->intin_urb);
-    usbh_kill_urb(&rtl8152_class->bulkin_urb);
-    usbh_kill_urb(&rtl8152_class->bulkout_urb);
+        if (rtl8152_class->bulkout) {
+            usbh_kill_urb(&rtl8152_class->bulkout_urb);
+        }
 
-    usb_osal_thread_schedule_other();
+        if (rtl8152_class->intin) {
+            usbh_kill_urb(&rtl8152_class->intin_urb);
+        }
 
-    usb_osal_thread_delete(rtl8152_class->thread);
-    usb_osal_sem_delete(rtl8152_class->rx_sem);
-    usb_osal_sem_delete(rtl8152_class->link_sem);
-    USB_LOG_INFO("Unregister rtl8152 Class:%s\r\n", hport->config.intf[intf].devname);
-    usbh_rtl8152_stop(rtl8152_class);
+        if (hport->config.intf[intf].devname[0] != '\0') {
+            usb_osal_thread_schedule_other();
+            USB_LOG_INFO("Unregister rtl8152 Class:%s\r\n", hport->config.intf[intf].devname);
+            usbh_rtl8152_stop(rtl8152_class);
+        }
 
-    usbh_set_intf_data(hport, intf, NULL);
-    memset(rtl8152_class, 0, sizeof(struct usbh_rtl8152));
+        memset(rtl8152_class, 0, sizeof(struct usbh_rtl8152));
+    }
+
     return ret;
 }
 
-static void usbh_rtl8152_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV)
+void usbh_rtl8152_rx_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV)
 {
-    struct usbh_rtl8152 *rtl8152_class = &g_rtl8152_class;
-    uint32_t actual_length;
+    uint32_t g_rtl8152_rx_length;
     int ret;
     uint16_t len;
     uint16_t data_offset;
+#if CONFIG_USBHOST_RTL8152_ETH_MAX_RX_SIZE <= (16 * 1024)
+    uint32_t transfer_size = CONFIG_USBHOST_RTL8152_ETH_MAX_RX_SIZE;
+#else
+    uint32_t transfer_size = (16 * 1024);
+#endif
 
     (void)CONFIG_USB_OSAL_THREAD_GET_ARGV;
+    USB_LOG_INFO("Create rtl8152 rx thread\r\n");
+    // clang-format off
+find_class:
+    // clang-format on
+    g_rtl8152_class.connect_status = false;
+    if (usbh_find_class_instance("/dev/rtl8152") == NULL) {
+        goto delete;
+    }
 
-    USB_LOG_INFO("Link Down\r\n");
+    while (g_rtl8152_class.connect_status == false) {
+        ret = usbh_rtl8152_get_connect_status(&g_rtl8152_class);
+        if (ret < 0) {
+            usb_osal_msleep(100);
+            goto find_class;
+        }
+        usb_osal_msleep(128);
+    }
+
+    if (g_rtl8152_class.rtl_ops.enable) {
+        g_rtl8152_class.rtl_ops.enable(&g_rtl8152_class);
+    } else {
+        goto delete;
+    }
+
+    rtl8152_set_rx_mode(&g_rtl8152_class);
+    rtl8152_set_speed(&g_rtl8152_class, AUTONEG_ENABLE, g_rtl8152_class.supports_gmii ? SPEED_1000 : SPEED_100, DUPLEX_FULL);
+
+    g_rtl8152_rx_length = 0;
     while (1) {
-        usb_osal_sem_take(rtl8152_class->link_sem, USB_OSAL_WAITING_FOREVER);
-        if (rtl8152_class->link_state == USBH_RTL8152_LINK_STATE_PENDING_UP) {
-            rtl8152_class->link_state = USBH_RTL8152_LINK_STATE_UP;
+        usbh_bulk_urb_fill(&g_rtl8152_class.bulkin_urb, g_rtl8152_class.hport, g_rtl8152_class.bulkin, &g_rtl8152_rx_buffer[g_rtl8152_rx_length], transfer_size, USB_OSAL_WAITING_FOREVER, NULL, NULL);
+        ret = usbh_submit_urb(&g_rtl8152_class.bulkin_urb);
+        if (ret < 0) {
+            goto find_class;
+        }
 
-            rtl8152_class->rtl_ops.enable(rtl8152_class);
-            rtl8152_set_rx_mode(rtl8152_class);
-            usb_osal_sem_reset(rtl8152_class->rx_sem);
-            usbh_rtl8152_link_up(true);
-            USB_LOG_INFO("Link Up\r\n");
+        g_rtl8152_rx_length += g_rtl8152_class.bulkin_urb.actual_length;
 
-            while (rtl8152_class->link_state == USBH_RTL8152_LINK_STATE_UP) {
-                usbh_bulk_urb_fill(&rtl8152_class->bulkin_urb, rtl8152_class->hport, rtl8152_class->bulkin,
-                                   g_rtl8152_rx_buffer, CONFIG_USBHOST_RTL8152_ETH_MAX_RX_SIZE, 0, usbh_rtl8152_rx_complete, rtl8152_class);
-                ret = usbh_submit_urb(&rtl8152_class->bulkin_urb);
-                if (ret < 0) {
-                    break;
-                }
+        /* A transfer is complete because last packet is a short packet.
+         * Short packet is not zero, match g_rtl8152_rx_length % USB_GET_MAXPACKETSIZE(g_rtl8152_class.bulkin->wMaxPacketSize).
+         * Short packet is zero, check if g_rtl8152_class.bulkin_urb.actual_length < transfer_size, for example transfer is complete with size is 1024 < 2048.
+        */
+        if (g_rtl8152_rx_length % USB_GET_MAXPACKETSIZE(g_rtl8152_class.bulkin->wMaxPacketSize) ||
+            (g_rtl8152_class.bulkin_urb.actual_length < transfer_size)) {
+            data_offset = 0;
 
-                usb_osal_sem_take(rtl8152_class->rx_sem, USB_OSAL_WAITING_FOREVER);
-                if (rtl8152_class->link_state != USBH_RTL8152_LINK_STATE_UP) {
-                    break;
-                }
+            USB_LOG_DBG("rxlen:%d\r\n", g_rtl8152_rx_length);
+            while (g_rtl8152_rx_length > 0) {
+                struct rx_desc *rx_desc = (struct rx_desc *)&g_rtl8152_rx_buffer[data_offset];
 
-                if (rtl8152_class->bulkin_urb.errorcode < 0) {
-                    break;
-                }
+                len = rx_desc->opts1 & RX_LEN_MASK;
 
-                actual_length = rtl8152_class->bulkin_urb.actual_length;
-                if (actual_length == 0) {
-                    continue;
-                }
+                USB_LOG_DBG("data_offset:%d, eth len:%d\r\n", data_offset, len);
 
-                if (actual_length < CONFIG_USBHOST_RTL8152_ETH_MAX_RX_SIZE) {
-                    data_offset = 0;
+                uint8_t *buf = (uint8_t *)&g_rtl8152_rx_buffer[data_offset + sizeof(struct rx_desc)];
+                usbh_rtl8152_eth_input(buf, len);
 
-                    USB_LOG_DBG("rxlen:%d\r\n", actual_length);
-                    while (actual_length > 0) {
-                        if (actual_length < sizeof(struct rx_desc)) {
-                            break;
-                        }
-                        struct rx_desc *rx_desc = (struct rx_desc *)&g_rtl8152_rx_buffer[data_offset];
+                data_offset += (len + sizeof(struct rx_desc));
+                g_rtl8152_rx_length -= (len + sizeof(struct rx_desc));
 
-                        len = rx_desc->opts1 & RX_LEN_MASK;
-                        if (len == 0 || len > actual_length - sizeof(struct rx_desc)) {
-                            USB_LOG_ERR("invalid rtl8152 rx length\r\n");
-                            break;
-                        }
-
-                        USB_LOG_DBG("data_offset:%d, eth len:%d\r\n", data_offset, len);
-
-                        uint8_t *buf = (uint8_t *)&g_rtl8152_rx_buffer[data_offset + sizeof(struct rx_desc)];
-                        usbh_rtl8152_eth_input(buf, len);
-
-                        data_offset += (len + sizeof(struct rx_desc));
-                        actual_length -= (len + sizeof(struct rx_desc));
-
-                        if (len & (RX_ALIGN - 1)) {
-                            uint32_t padding = RX_ALIGN - (len & (RX_ALIGN - 1));
-                            if (padding > actual_length) {
-                                break;
-                            }
-                            data_offset += padding;
-                            actual_length -= padding;
-                        }
-                    }
-                } else {
-                    USB_LOG_ERR("rx packet overflow\r\n");
+                if (len & (RX_ALIGN - 1)) {
+                    data_offset += (RX_ALIGN - (len & (RX_ALIGN - 1)));
+                    g_rtl8152_rx_length -= (RX_ALIGN - (len & (RX_ALIGN - 1)));
                 }
             }
-        } else if (rtl8152_class->link_state == USBH_RTL8152_LINK_STATE_PENDING_DOWN) {
-            rtl8152_class->link_state = USBH_RTL8152_LINK_STATE_DOWN;
-            usbh_rtl8152_link_up(false);
-
-            usbh_kill_urb(&rtl8152_class->bulkin_urb);
-            usbh_kill_urb(&rtl8152_class->bulkout_urb);
-            if (rtl8152_class->rtl_ops.disable) {
-                rtl8152_class->rtl_ops.disable(rtl8152_class);
+        } else {
+#if CONFIG_USBHOST_RTL8152_ETH_MAX_RX_SIZE <= (16 * 1024)
+            if (g_rtl8152_rx_length == CONFIG_USBHOST_RTL8152_ETH_MAX_RX_SIZE) {
+#else
+            if ((g_rtl8152_rx_length + (16 * 1024)) > CONFIG_USBHOST_RTL8152_ETH_MAX_RX_SIZE) {
+#endif
+                USB_LOG_ERR("Rx packet is overflow, please reduce tcp window size or increase CONFIG_USBHOST_RTL8152_ETH_MAX_RX_SIZE\r\n");
+                while (1) {
+                }
             }
-            USB_LOG_INFO("Link Down\r\n");
         }
     }
+    // clang-format off
+delete:
+    USB_LOG_INFO("Delete rtl8152 rx thread\r\n");
+    usb_osal_thread_delete(NULL);
+    // clang-format on
 }
 
 uint8_t *usbh_rtl8152_get_eth_txbuf(void)
@@ -2295,12 +2237,8 @@ int usbh_rtl8152_eth_output(uint32_t buflen)
 {
     struct tx_desc *tx_desc;
 
-    if (g_rtl8152_class.link_state != USBH_RTL8152_LINK_STATE_UP) {
+    if (g_rtl8152_class.connect_status == false) {
         return -USB_ERR_NOTCONN;
-    }
-
-    if (buflen > (sizeof(g_rtl8152_tx_buffer) - sizeof(struct tx_desc))) {
-        return -USB_ERR_NOMEM;
     }
 
     tx_desc = (struct tx_desc *)g_rtl8152_tx_buffer;

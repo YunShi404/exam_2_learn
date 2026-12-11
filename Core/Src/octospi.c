@@ -104,7 +104,6 @@ void HAL_OSPI_MspInit(OSPI_HandleTypeDef* ospiHandle)
     PA1     ------> OCTOSPIM_P1_IO3
     PA3     ------> OCTOSPIM_P1_IO2
     PB0     ------> OCTOSPIM_P1_IO1
-    PB2     ------> OCTOSPIM_P1_CLK
     PE11     ------> OCTOSPIM_P1_NCS
     PD11     ------> OCTOSPIM_P1_IO0
     */
@@ -127,13 +126,6 @@ void HAL_OSPI_MspInit(OSPI_HandleTypeDef* ospiHandle)
     GPIO_InitStruct.Pull = GPIO_NOPULL;
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
     GPIO_InitStruct.Alternate = GPIO_AF4_OCTOSPIM_P1;
-    HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
-
-    GPIO_InitStruct.Pin = GPIO_PIN_2;
-    GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
-    GPIO_InitStruct.Pull = GPIO_NOPULL;
-    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
-    GPIO_InitStruct.Alternate = GPIO_AF9_OCTOSPIM_P1;
     HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
     GPIO_InitStruct.Pin = GPIO_PIN_11;
@@ -204,13 +196,12 @@ void HAL_OSPI_MspDeInit(OSPI_HandleTypeDef* ospiHandle)
     PA1     ------> OCTOSPIM_P1_IO3
     PA3     ------> OCTOSPIM_P1_IO2
     PB0     ------> OCTOSPIM_P1_IO1
-    PB2     ------> OCTOSPIM_P1_CLK
     PE11     ------> OCTOSPIM_P1_NCS
     PD11     ------> OCTOSPIM_P1_IO0
     */
     HAL_GPIO_DeInit(GPIOA, GPIO_PIN_1|GPIO_PIN_3);
 
-    HAL_GPIO_DeInit(GPIOB, GPIO_PIN_0|GPIO_PIN_2);
+    HAL_GPIO_DeInit(GPIOB, GPIO_PIN_0);
 
     HAL_GPIO_DeInit(GPIOE, GPIO_PIN_11);
 

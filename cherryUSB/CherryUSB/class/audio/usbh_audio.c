@@ -5,7 +5,6 @@
  */
 #include "usbh_core.h"
 #include "usbh_audio.h"
-#include <math.h>
 
 #undef USB_DBG_TAG
 #define USB_DBG_TAG "usbh_audio"
@@ -26,36 +25,6 @@ USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t g_audio_buf[USB_ALIGN_UP(128, CON
 
 static struct usbh_audio g_audio_class[CONFIG_USBHOST_MAX_AUDIO_CLASS];
 static uint32_t g_devinuse = 0;
-
-static float volume_hex2float(int16_t volume_hex)
-{
-    return (float)volume_hex / 256.0f;
-}
-
-static int16_t volume_float2hex(float volume_db)
-{
-    return (int16_t)(volume_db * 256);
-}
-
-static float volume_roundf(float x)
-{
-    if (x >= 0.0f) {
-        int intpart = (int)x;
-        float frac = x - (float)intpart;
-
-        if (frac >= 0.5f) {
-            intpart++;
-        }
-        return (float)intpart;
-    } else {
-        int intpart = (int)x;
-        float frac = x - (float)intpart;
-        if (frac <= -0.5f) {
-            intpart--;
-        }
-        return (float)intpart;
-    }
-}
 
 static struct usbh_audio *usbh_audio_class_alloc(void)
 {
@@ -82,229 +51,9 @@ static void usbh_audio_class_free(struct usbh_audio *audio_class)
     memset(audio_class, 0, sizeof(struct usbh_audio));
 }
 
-static int usbh_audio_check_ac_descriptors(const uint8_t *desc, uint32_t remaining_length)
+int usbh_audio_open(struct usbh_audio *audio_class, const char *name, uint32_t samp_freq, uint8_t bitresolution)
 {
-    uint32_t total_length;
-    uint32_t offset = 0;
-
-    if (remaining_length < sizeof(struct audio_cs_if_ac_header_descriptor) ||
-        desc[DESC_bLength] < sizeof(struct audio_cs_if_ac_header_descriptor) ||
-        desc[DESC_bDescriptorType] != AUDIO_INTERFACE_DESCRIPTOR_TYPE ||
-        desc[DESC_bDescriptorSubType] != AUDIO_CONTROL_HEADER) {
-        return -USB_ERR_INVAL;
-    }
-
-    const struct audio_cs_if_ac_header_descriptor *header = (const struct audio_cs_if_ac_header_descriptor *)desc;
-    total_length = header->wTotalLength;
-    if (header->bLength < AUDIO_SIZEOF_AC_HEADER_DESC(header->bInCollection) ||
-        total_length < header->bLength || total_length > remaining_length) {
-        return -USB_ERR_INVAL;
-    }
-
-    while (offset < total_length) {
-        const uint8_t *p = desc + offset;
-        uint32_t length;
-
-        if (total_length - offset < 3) {
-            return -USB_ERR_INVAL;
-        }
-        length = p[DESC_bLength];
-        if (length < 3 || length > total_length - offset ||
-            p[DESC_bDescriptorType] != AUDIO_INTERFACE_DESCRIPTOR_TYPE) {
-            return -USB_ERR_INVAL;
-        }
-
-        switch (p[DESC_bDescriptorSubType]) {
-            case AUDIO_CONTROL_INPUT_TERMINAL:
-                if (length < AUDIO_SIZEOF_AC_INPUT_TERMINAL_DESC) {
-                    return -USB_ERR_INVAL;
-                }
-                break;
-            case AUDIO_CONTROL_OUTPUT_TERMINAL:
-                if (length < AUDIO_SIZEOF_AC_OUTPUT_TERMINAL_DESC) {
-                    return -USB_ERR_INVAL;
-                }
-                break;
-            case AUDIO_CONTROL_FEATURE_UNIT:
-                /* Six header bytes, at least the master control, then iFeature. */
-                if (length < 7 || p[5] == 0 || length < 7U + p[5] ||
-                    ((length - 7U) % p[5]) != 0) {
-                    return -USB_ERR_INVAL;
-                }
-                break;
-            case AUDIO_CONTROL_SELECTOR_UNIT:
-                if (length < 5 || p[4] == 0 ||
-                    length < (uint32_t)AUDIO_SIZEOF_AC_SELECTOR_UNIT_DESC(p[4])) {
-                    return -USB_ERR_INVAL;
-                }
-                break;
-            case AUDIO_CONTROL_MIXER_UNIT:
-                /* Source IDs followed by the output cluster and iMixer.
-                 * The variable mixer control bitmap is not read here. */
-                if (length < 5 || p[4] == 0 || length < 10U + p[4]) {
-                    return -USB_ERR_INVAL;
-                }
-                break;
-            default:
-                break;
-        }
-        offset += length;
-    }
-    return 0;
-}
-
-/* AC descriptors and their total length have been checked before lookup. */
-/* INPUT --> FEATURE UNIT --> OUTPUT */
-static uint8_t usbh_audio_find_input_unit_id(const uint8_t *desc, uint32_t total_length, uint8_t unit_id, uint8_t **feat_desc)
-{
-    uint32_t desc_len = 0;
-    const uint8_t *p;
-
-    *feat_desc = NULL;
-
-    if (!desc) {
-        return 0;
-    }
-
-    p = desc;
-
-    while (desc_len < total_length) {
-        switch (p[DESC_bDescriptorSubType]) {
-            case AUDIO_CONTROL_HEADER:
-            case AUDIO_CONTROL_INPUT_TERMINAL:
-                break;
-            case AUDIO_CONTROL_OUTPUT_TERMINAL: {
-                struct audio_cs_if_ac_output_terminal_descriptor *output_terminal_desc = (struct audio_cs_if_ac_output_terminal_descriptor *)p;
-                if (output_terminal_desc->bSourceID == unit_id) {
-                    return output_terminal_desc->bTerminalID;
-                }
-                break;
-            }
-            case AUDIO_CONTROL_FEATURE_UNIT: {
-                struct audio_cs_if_ac_feature_unit_descriptor *feature_unit_desc = (struct audio_cs_if_ac_feature_unit_descriptor *)p;
-                if (feature_unit_desc->bSourceID == unit_id) {
-                    *feat_desc = (uint8_t *)feature_unit_desc;
-                    return feature_unit_desc->bUnitID;
-                }
-                break;
-            }
-            case AUDIO_CONTROL_SELECTOR_UNIT: {
-                struct audio_cs_if_ac_selector_unit_descriptor *selector_unit_desc = (struct audio_cs_if_ac_selector_unit_descriptor *)p;
-                for (int i = 0; i < selector_unit_desc->bNrInPins; i++) {
-                    if (p[5 + i] == unit_id) {
-                        return selector_unit_desc->bUnitID;
-                    }
-                }
-                break;
-            }
-            case AUDIO_CONTROL_MIXER_UNIT: {
-                struct audio_cs_if_ac_mixer_unit_descriptor *mixer_unit_desc = (struct audio_cs_if_ac_mixer_unit_descriptor *)p;
-                for (int i = 0; i < mixer_unit_desc->bNrInPins; i++) {
-                    if (p[5 + i] == unit_id) {
-                        return mixer_unit_desc->bUnitID;
-                    }
-                }
-                break;
-            }
-            default:
-                USB_LOG_ERR("UAC Unknown Descriptor Subtype %d\r\n", p[DESC_bDescriptorSubType]);
-                break;
-        }
-        /* skip to next descriptor */
-        desc_len += p[DESC_bLength];
-        p += p[DESC_bLength];
-    }
-    return 0;
-}
-
-/* OUTPUT --> FEATURE UNIT --> INPUT */
-static uint8_t usbh_audio_find_output_unit_id(const uint8_t *desc, uint32_t total_length, uint8_t unit_id, uint8_t **feat_desc)
-{
-    uint32_t desc_len = 0;
-    const uint8_t *p;
-
-    *feat_desc = NULL;
-
-    if (!desc) {
-        return 0;
-    }
-
-    p = desc;
-
-    while (desc_len < total_length) {
-        switch (p[DESC_bDescriptorSubType]) {
-            case AUDIO_CONTROL_HEADER:
-            case AUDIO_CONTROL_INPUT_TERMINAL:
-                break;
-            case AUDIO_CONTROL_OUTPUT_TERMINAL: {
-                struct audio_cs_if_ac_output_terminal_descriptor *output_terminal_desc = (struct audio_cs_if_ac_output_terminal_descriptor *)p;
-                if (output_terminal_desc->bTerminalID == unit_id) {
-                    return output_terminal_desc->bSourceID;
-                }
-                break;
-            }
-            case AUDIO_CONTROL_FEATURE_UNIT: {
-                struct audio_cs_if_ac_feature_unit_descriptor *feature_unit_desc = (struct audio_cs_if_ac_feature_unit_descriptor *)p;
-                if (feature_unit_desc->bUnitID == unit_id) {
-                    *feat_desc = (uint8_t *)feature_unit_desc;
-                    return feature_unit_desc->bSourceID;
-                }
-                break;
-            }
-            case AUDIO_CONTROL_SELECTOR_UNIT: {
-                struct audio_cs_if_ac_selector_unit_descriptor *selector_unit_desc = (struct audio_cs_if_ac_selector_unit_descriptor *)p;
-                if (selector_unit_desc->bUnitID == unit_id) {
-                    // for basic audio device, the first source should be microphone
-                    return selector_unit_desc->baSourceID[0];
-                }
-                break;
-            }
-            case AUDIO_CONTROL_MIXER_UNIT: {
-                struct audio_cs_if_ac_mixer_unit_descriptor *mixer_unit_desc = (struct audio_cs_if_ac_mixer_unit_descriptor *)p;
-                if (mixer_unit_desc->bUnitID == unit_id) {
-                    return mixer_unit_desc->baSourceID[0];
-                }
-                break;
-            }
-            default:
-                USB_LOG_ERR("UAC Unknown Descriptor Subtype %d\r\n", p[DESC_bDescriptorSubType]);
-                break;
-        }
-        /* skip to next descriptor */
-        desc_len += p[DESC_bLength];
-        p += p[DESC_bLength];
-    }
-    return 0;
-}
-
-static struct audio_cs_if_ac_feature_unit_descriptor *usbh_audio_find_feature_unit(const uint8_t *header_desc, uint32_t total_length, uint8_t terminal_id, bool is_tx)
-{
-    volatile uint8_t fail_count = 0;
-
-    if (!header_desc) {
-        return NULL;
-    }
-
-    uint8_t unit_id = terminal_id;
-    struct audio_cs_if_ac_feature_unit_descriptor *feature_unit_desc = NULL;
-    if (is_tx) {
-        while (feature_unit_desc == NULL && unit_id != 0 && fail_count < 20) {
-            fail_count++;
-            unit_id = usbh_audio_find_input_unit_id(header_desc, total_length, unit_id, (uint8_t **)&feature_unit_desc);
-        }
-    } else {
-        while (feature_unit_desc == NULL && unit_id != 0 && fail_count < 20) {
-            fail_count++;
-            unit_id = usbh_audio_find_output_unit_id(header_desc, total_length, unit_id, (uint8_t **)&feature_unit_desc);
-        }
-    }
-
-    return feature_unit_desc;
-}
-
-int usbh_audio_open(struct usbh_audio *audio_class, uint32_t samp_freq, uint8_t bitresolution, bool is_tx)
-{
-    struct usb_setup_packet setup;
+    struct usb_setup_packet *setup;
     struct usb_endpoint_descriptor *ep_desc;
     uint8_t mult;
     uint16_t mps;
@@ -315,15 +64,16 @@ int usbh_audio_open(struct usbh_audio *audio_class, uint32_t samp_freq, uint8_t 
     if (!audio_class || !audio_class->hport) {
         return -USB_ERR_INVAL;
     }
+    setup = audio_class->hport->setup;
 
     if (audio_class->is_opened) {
         return 0;
     }
 
-    for (uint8_t i = 0; i < audio_class->bInCollection; i++) {
-        if (audio_class->as_msg_table[i].is_tx == is_tx) {
+    for (uint8_t i = 0; i < audio_class->stream_intf_num; i++) {
+        if (strcmp(name, audio_class->as_msg_table[i].stream_name) == 0) {
             intf = audio_class->as_msg_table[i].stream_intf;
-            for (uint8_t j = 1; j < audio_class->hport->config.intf[audio_class->as_msg_table[i].stream_intf].altsetting_num; j++) {
+            for (uint8_t j = 1; j < audio_class->as_msg_table[i].num_of_altsetting; j++) {
                 if (audio_class->as_msg_table[i].as_format[j].bBitResolution == bitresolution) {
                     for (uint8_t k = 0; k < audio_class->as_msg_table[i].as_format[j].bSamFreqType; k++) {
                         uint32_t freq = 0;
@@ -340,17 +90,17 @@ int usbh_audio_open(struct usbh_audio *audio_class, uint32_t samp_freq, uint8_t 
     }
 
 freq_found:
-    if (altsetting == 0xff) {
+    if(altsetting == 0xff) {
         return -USB_ERR_NODEV;
     }
 
-    setup.bmRequestType = USB_REQUEST_DIR_OUT | USB_REQUEST_STANDARD | USB_REQUEST_RECIPIENT_INTERFACE;
-    setup.bRequest = USB_REQUEST_SET_INTERFACE;
-    setup.wValue = altsetting;
-    setup.wIndex = intf;
-    setup.wLength = 0;
+    setup->bmRequestType = USB_REQUEST_DIR_OUT | USB_REQUEST_STANDARD | USB_REQUEST_RECIPIENT_INTERFACE;
+    setup->bRequest = USB_REQUEST_SET_INTERFACE;
+    setup->wValue = altsetting;
+    setup->wIndex = intf;
+    setup->wLength = 0;
 
-    ret = usbh_control_transfer(audio_class->hport, &setup, NULL);
+    ret = usbh_control_transfer(audio_class->hport, setup, NULL);
     if (ret < 0) {
         return ret;
     }
@@ -358,14 +108,14 @@ freq_found:
     ep_desc = &audio_class->hport->config.intf[intf].altsetting[altsetting].ep[0].ep_desc;
 
     if (audio_class->as_msg_table[intf - audio_class->ctrl_intf - 1].ep_attr & AUDIO_EP_CONTROL_SAMPLING_FEQ) {
-        setup.bmRequestType = USB_REQUEST_DIR_OUT | USB_REQUEST_CLASS | USB_REQUEST_RECIPIENT_ENDPOINT;
-        setup.bRequest = AUDIO_REQUEST_SET_CUR;
-        setup.wValue = (AUDIO_EP_CONTROL_SAMPLING_FEQ << 8) | 0x00;
-        setup.wIndex = ep_desc->bEndpointAddress;
-        setup.wLength = 3;
+        setup->bmRequestType = USB_REQUEST_DIR_OUT | USB_REQUEST_CLASS | USB_REQUEST_RECIPIENT_ENDPOINT;
+        setup->bRequest = AUDIO_REQUEST_SET_CUR;
+        setup->wValue = (AUDIO_EP_CONTROL_SAMPLING_FEQ << 8) | 0x00;
+        setup->wIndex = ep_desc->bEndpointAddress;
+        setup->wLength = 3;
 
         memcpy(g_audio_buf, &samp_freq, 3);
-        ret = usbh_control_transfer(audio_class->hport, &setup, g_audio_buf);
+        ret = usbh_control_transfer(audio_class->hport, setup, g_audio_buf);
         if (ret < 0) {
             return ret;
         }
@@ -381,14 +131,14 @@ freq_found:
         USBH_EP_INIT(audio_class->isoout, ep_desc);
     }
 
-    USB_LOG_INFO("Open audio %s stream, altsetting: %u\r\n", is_tx ? "tx" : "rx", altsetting);
+    USB_LOG_INFO("Open audio stream :%s, altsetting: %u\r\n", name, altsetting);
     audio_class->is_opened = true;
     return ret;
 }
 
-int usbh_audio_close(struct usbh_audio *audio_class, bool is_tx)
+int usbh_audio_close(struct usbh_audio *audio_class, const char *name)
 {
-    struct usb_setup_packet setup;
+    struct usb_setup_packet *setup;
     struct usb_endpoint_descriptor *ep_desc;
     int ret;
     uint8_t intf = 0xff;
@@ -397,9 +147,10 @@ int usbh_audio_close(struct usbh_audio *audio_class, bool is_tx)
     if (!audio_class || !audio_class->hport) {
         return -USB_ERR_INVAL;
     }
+    setup = audio_class->hport->setup;
 
-    for (uint8_t i = 0; i < audio_class->bInCollection; i++) {
-        if (audio_class->as_msg_table[i].is_tx == is_tx) {
+    for (uint8_t i = 0; i < audio_class->stream_intf_num; i++) {
+        if (strcmp(name, audio_class->as_msg_table[i].stream_name) == 0) {
             intf = audio_class->as_msg_table[i].stream_intf;
             goto intf_found;
         }
@@ -410,17 +161,17 @@ intf_found:
         return -USB_ERR_NODEV;
     }
 
-    setup.bmRequestType = USB_REQUEST_DIR_OUT | USB_REQUEST_STANDARD | USB_REQUEST_RECIPIENT_INTERFACE;
-    setup.bRequest = USB_REQUEST_SET_INTERFACE;
-    setup.wValue = 0;
-    setup.wIndex = intf;
-    setup.wLength = 0;
+    setup->bmRequestType = USB_REQUEST_DIR_OUT | USB_REQUEST_STANDARD | USB_REQUEST_RECIPIENT_INTERFACE;
+    setup->bRequest = USB_REQUEST_SET_INTERFACE;
+    setup->wValue = 0;
+    setup->wIndex = intf;
+    setup->wLength = 0;
 
-    ret = usbh_control_transfer(audio_class->hport, &setup, NULL);
+    ret = usbh_control_transfer(audio_class->hport, setup, NULL);
     if (ret < 0) {
         return ret;
     }
-    USB_LOG_INFO("Close audio %s stream\r\n", is_tx ? "tx" : "rx");
+    USB_LOG_INFO("Close audio stream :%s\r\n", name);
     audio_class->is_opened = false;
 
     ep_desc = &audio_class->hport->config.intf[intf].altsetting[altsetting].ep[0].ep_desc;
@@ -437,26 +188,30 @@ intf_found:
     return ret;
 }
 
-static int usbh_audio_get_volume_info(struct usbh_audio *audio_class,
-                                      uint8_t ch,
-                                      int16_t *volume_cur,
-                                      int16_t *volume_min,
-                                      int16_t *volume_max,
-                                      int16_t *volume_res,
-                                      bool is_tx)
+int usbh_audio_set_volume(struct usbh_audio *audio_class, const char *name, uint8_t ch, int volume_db)
 {
-    struct usb_setup_packet setup;
+    struct usb_setup_packet *setup;
     int ret;
     uint8_t feature_id = 0xff;
+    uint8_t intf;
+    uint16_t volume_hex;
+    int volume_min_db;
+    int volume_max_db;
 
     if (!audio_class || !audio_class->hport) {
         return -USB_ERR_INVAL;
     }
 
+    if ((volume_db > 127) || (volume_db < -127)) {
+        return -USB_ERR_INVAL;
+    }
 
-    for (uint8_t i = 0; i < audio_class->bInCollection; i++) {
-        if (audio_class->as_msg_table[i].is_tx == is_tx) {
-            feature_id = audio_class->as_msg_table[i].feature_unit_id;
+    setup = audio_class->hport->setup;
+
+    for (uint8_t i = 0; i < audio_class->stream_intf_num; i++) {
+        if (strcmp(name, audio_class->as_msg_table[i].stream_name) == 0) {
+            feature_id = audio_class->as_msg_table[i].feature_terminal_id;
+            intf = audio_class->as_msg_table[i].stream_intf;
             goto feature_found;
         }
     }
@@ -466,173 +221,113 @@ feature_found:
         return -USB_ERR_NODEV;
     }
 
-    if (volume_cur) {
-        setup.bmRequestType = USB_REQUEST_DIR_IN | USB_REQUEST_CLASS | USB_REQUEST_RECIPIENT_INTERFACE;
-        setup.bRequest = AUDIO_REQUEST_GET_CUR;
-        setup.wValue = (AUDIO_FU_CONTROL_VOLUME << 8) | ch;
-        setup.wIndex = (feature_id << 8) | audio_class->ctrl_intf;
-        setup.wLength = 2;
+    setup->bmRequestType = USB_REQUEST_DIR_IN | USB_REQUEST_CLASS | USB_REQUEST_RECIPIENT_INTERFACE;
+    setup->bRequest = AUDIO_REQUEST_GET_CUR;
+    setup->wValue = (AUDIO_FU_CONTROL_VOLUME << 8) | ch;
+    setup->wIndex = (feature_id << 8) | audio_class->ctrl_intf;
+    setup->wLength = 2;
 
-        ret = usbh_control_transfer(audio_class->hport, &setup, g_audio_buf);
-        if (ret != 2) {
-            return ret < 0 ? ret : -USB_ERR_IO;
-        }
-
-        memcpy(volume_cur, g_audio_buf, 2);
-    }
-
-    if (volume_min) {
-        setup.bmRequestType = USB_REQUEST_DIR_IN | USB_REQUEST_CLASS | USB_REQUEST_RECIPIENT_INTERFACE;
-        setup.bRequest = AUDIO_REQUEST_GET_MIN;
-        setup.wValue = (AUDIO_FU_CONTROL_VOLUME << 8) | ch;
-        setup.wIndex = (feature_id << 8) | audio_class->ctrl_intf;
-        setup.wLength = 2;
-
-        ret = usbh_control_transfer(audio_class->hport, &setup, g_audio_buf);
-        if (ret != 2) {
-            return ret < 0 ? ret : -USB_ERR_IO;
-        }
-
-        memcpy(volume_min, g_audio_buf, 2);
-    }
-
-    if (volume_max) {
-        setup.bmRequestType = USB_REQUEST_DIR_IN | USB_REQUEST_CLASS | USB_REQUEST_RECIPIENT_INTERFACE;
-        setup.bRequest = AUDIO_REQUEST_GET_MAX;
-        setup.wValue = (AUDIO_FU_CONTROL_VOLUME << 8) | ch;
-        setup.wIndex = (feature_id << 8) | audio_class->ctrl_intf;
-        setup.wLength = 2;
-
-        ret = usbh_control_transfer(audio_class->hport, &setup, g_audio_buf);
-        if (ret != 2) {
-            return ret < 0 ? ret : -USB_ERR_IO;
-        }
-        memcpy(volume_max, g_audio_buf, 2);
-    }
-
-    if (volume_res) {
-        setup.bmRequestType = USB_REQUEST_DIR_IN | USB_REQUEST_CLASS | USB_REQUEST_RECIPIENT_INTERFACE;
-        setup.bRequest = AUDIO_REQUEST_GET_RES;
-        setup.wValue = (AUDIO_FU_CONTROL_VOLUME << 8) | ch;
-        setup.wIndex = (feature_id << 8) | audio_class->ctrl_intf;
-        setup.wLength = 2;
-
-        ret = usbh_control_transfer(audio_class->hport, &setup, g_audio_buf);
-        if (ret != 2) {
-            return ret < 0 ? ret : -USB_ERR_IO;
-        }
-        memcpy(volume_res, g_audio_buf, 2);
-    }
-
-    return 0;
-}
-
-static int __usbh_audio_set_volume(struct usbh_audio *audio_class, uint8_t ch, uint8_t volume, bool is_tx)
-{
-    struct usb_setup_packet setup;
-    int ret;
-    uint8_t feature_id = 0xff;
-    int16_t volume_hex = 0;
-    int16_t volume_cur = 0;
-    int16_t volume_min = 0;
-    int16_t volume_max = 0;
-    int16_t volume_res = 0;
-    float volume_db;
-
-    if (!audio_class || !audio_class->hport) {
-        return -USB_ERR_INVAL;
-    }
-
-    if (volume > 100) {
-        return -USB_ERR_INVAL;
-    }
-
-
-    for (uint8_t i = 0; i < audio_class->bInCollection; i++) {
-        if (audio_class->as_msg_table[i].is_tx == is_tx) {
-            feature_id = audio_class->as_msg_table[i].feature_unit_id;
-            goto feature_found;
-        }
-    }
-
-feature_found:
-    if (feature_id == 0xff) {
-        return -USB_ERR_NODEV;
-    }
-
-    ret = usbh_audio_get_volume_info(audio_class, ch, &volume_cur, &volume_min, &volume_max, &volume_res, is_tx);
+    ret = usbh_control_transfer(audio_class->hport, setup, g_audio_buf);
     if (ret < 0) {
         return ret;
     }
 
-    if (volume_res <= 0 || volume_min > volume_max) {
-        return -USB_ERR_INVAL;
+    memcpy(&audio_class->as_msg_table[intf - audio_class->ctrl_intf - 1].volume_cur, g_audio_buf, 2);
+
+    setup->bmRequestType = USB_REQUEST_DIR_IN | USB_REQUEST_CLASS | USB_REQUEST_RECIPIENT_INTERFACE;
+    setup->bRequest = AUDIO_REQUEST_GET_MIN;
+    setup->wValue = (AUDIO_FU_CONTROL_VOLUME << 8) | ch;
+    setup->wIndex = (feature_id << 8) | audio_class->ctrl_intf;
+    setup->wLength = 2;
+
+    ret = usbh_control_transfer(audio_class->hport, setup, g_audio_buf);
+    if (ret < 0) {
+        return ret;
     }
 
-    setup.bmRequestType = USB_REQUEST_DIR_OUT | USB_REQUEST_CLASS | USB_REQUEST_RECIPIENT_INTERFACE;
-    setup.bRequest = AUDIO_REQUEST_SET_CUR;
-    setup.wValue = (AUDIO_FU_CONTROL_VOLUME << 8) | ch;
-    setup.wIndex = (feature_id << 8) | audio_class->ctrl_intf;
-    setup.wLength = 2;
+    memcpy(&audio_class->as_msg_table[intf - audio_class->ctrl_intf - 1].volume_min, g_audio_buf, 2);
 
-    /* Calculate target volume in float to avoid int16_t calculation overflow. */
-    volume_db = volume_hex2float(volume_min) + (volume_hex2float(volume_max) - volume_hex2float(volume_min)) * (float)volume / 100.0f;
-    /* Round to the nearest float value based on volume_res. */
-    volume_db = volume_roundf(volume_db / volume_hex2float(volume_res)) * volume_hex2float(volume_res);
-    volume_hex = volume_float2hex(volume_db);
+    setup->bmRequestType = USB_REQUEST_DIR_IN | USB_REQUEST_CLASS | USB_REQUEST_RECIPIENT_INTERFACE;
+    setup->bRequest = AUDIO_REQUEST_GET_MAX;
+    setup->wValue = (AUDIO_FU_CONTROL_VOLUME << 8) | ch;
+    setup->wIndex = (feature_id << 8) | audio_class->ctrl_intf;
+    setup->wLength = 2;
 
-    USB_LOG_INFO("ch %d volume info: (%.2f dB ~ %.2f dB, step: %.2f dB)\r\n",
-                 ch,
-                 volume_hex2float(volume_min),
-                 volume_hex2float(volume_max),
-                 volume_hex2float(volume_res));
+    ret = usbh_control_transfer(audio_class->hport, setup, g_audio_buf);
+    if (ret < 0) {
+        return ret;
+    }
+    memcpy(&audio_class->as_msg_table[intf - audio_class->ctrl_intf - 1].volume_max, g_audio_buf, 2);
+
+    setup->bmRequestType = USB_REQUEST_DIR_IN | USB_REQUEST_CLASS | USB_REQUEST_RECIPIENT_INTERFACE;
+    setup->bRequest = AUDIO_REQUEST_GET_RES;
+    setup->wValue = (AUDIO_FU_CONTROL_VOLUME << 8) | ch;
+    setup->wIndex = (feature_id << 8) | audio_class->ctrl_intf;
+    setup->wLength = 2;
+
+    ret = usbh_control_transfer(audio_class->hport, setup, g_audio_buf);
+    if (ret < 0) {
+        return ret;
+    }
+    memcpy(&audio_class->as_msg_table[intf - audio_class->ctrl_intf - 1].volume_res, g_audio_buf, 2);
+
+    setup->bmRequestType = USB_REQUEST_DIR_OUT | USB_REQUEST_CLASS | USB_REQUEST_RECIPIENT_INTERFACE;
+    setup->bRequest = AUDIO_REQUEST_SET_CUR;
+    setup->wValue = (AUDIO_FU_CONTROL_VOLUME << 8) | ch;
+    setup->wIndex = (feature_id << 8) | audio_class->ctrl_intf;
+    setup->wLength = 2;
+
+    if (audio_class->as_msg_table[intf - audio_class->ctrl_intf - 1].volume_min < 0x8000) {
+        volume_min_db = audio_class->as_msg_table[intf - audio_class->ctrl_intf - 1].volume_min / 256;
+    } else {
+        volume_min_db = (audio_class->as_msg_table[intf - audio_class->ctrl_intf - 1].volume_min - 0x10000) / 256;
+    }
+
+    if (audio_class->as_msg_table[intf - audio_class->ctrl_intf - 1].volume_max < 0x8000) {
+        volume_max_db = audio_class->as_msg_table[intf - audio_class->ctrl_intf - 1].volume_max / 256;
+    } else {
+        volume_max_db = (audio_class->as_msg_table[intf - audio_class->ctrl_intf - 1].volume_max - 0x10000) / 256;
+    }
+
+    USB_LOG_INFO("Get ch:%u dB range: %ddB ~ %ddB\r\n", ch, volume_min_db, volume_max_db);
+
+    if (volume_db >= 0) {
+        volume_hex = volume_db * 256;
+        if (volume_hex > audio_class->as_msg_table[intf - audio_class->ctrl_intf - 1].volume_max) {
+            return -USB_ERR_RANGE;
+        }
+    } else {
+        volume_hex = volume_db * 256 + 0x10000;
+        if (volume_hex < audio_class->as_msg_table[intf - audio_class->ctrl_intf - 1].volume_min) {
+            return -USB_ERR_RANGE;
+        }
+    }
 
     memcpy(g_audio_buf, &volume_hex, 2);
-    ret = usbh_control_transfer(audio_class->hport, &setup, g_audio_buf);
+    ret = usbh_control_transfer(audio_class->hport, setup, g_audio_buf);
     if (ret < 0) {
         return ret;
     }
-    USB_LOG_INFO("Set stream %s ch %d volume to %d%% (%.2f dB)\r\n", is_tx ? "tx" : "rx", ch, volume, volume_db);
-    return 0;
+    audio_class->as_msg_table[intf - audio_class->ctrl_intf - 1].volume_cur = volume_hex;
+    return ret;
 }
 
-int usbh_audio_set_volume(struct usbh_audio *audio_class, uint8_t volume, bool is_tx)
+int usbh_audio_set_mute(struct usbh_audio *audio_class, const char *name, uint8_t ch, bool mute)
 {
-    bool found = false;
-
-    for (uint8_t i = 0; i < audio_class->bInCollection; i++) {
-        if (audio_class->as_msg_table[i].is_tx == is_tx) {
-            for (uint8_t ch = 0; ch <= audio_class->as_msg_table[i].bNrChannels; ch++) {
-                if (audio_class->as_msg_table[i].bmaControls[ch * audio_class->as_msg_table[i].bControlSize] & AUDIO_FU_CONTROL_VOLUME) {
-                    int ret = __usbh_audio_set_volume(audio_class, ch, volume, is_tx);
-                    if (ret < 0) {
-                        return ret;
-                    }
-                } else {
-                    continue;
-                }
-            }
-
-            found = true;
-            break;
-        }
-    }
-
-    return found ? 0 : -USB_ERR_NODEV;
-}
-
-static int __usbh_audio_set_mute(struct usbh_audio *audio_class, uint8_t ch, bool mute, bool is_tx)
-{
-    struct usb_setup_packet setup;
+    struct usb_setup_packet *setup;
+    int ret;
     uint8_t feature_id = 0xff;
+    uint8_t intf = 0xff;
 
     if (!audio_class || !audio_class->hport) {
         return -USB_ERR_INVAL;
     }
+    setup = audio_class->hport->setup;
 
-    for (uint8_t i = 0; i < audio_class->bInCollection; i++) {
-        if (audio_class->as_msg_table[i].is_tx == is_tx) {
-            feature_id = audio_class->as_msg_table[i].feature_unit_id;
+    for (uint8_t i = 0; i < audio_class->stream_intf_num; i++) {
+        if (strcmp(name, audio_class->as_msg_table[i].stream_name) == 0) {
+            feature_id = audio_class->as_msg_table[i].feature_terminal_id;
+            intf = audio_class->as_msg_table[i].stream_intf;
             goto feature_found;
         }
     }
@@ -642,67 +337,47 @@ feature_found:
         return -USB_ERR_NODEV;
     }
 
-    setup.bmRequestType = USB_REQUEST_DIR_OUT | USB_REQUEST_CLASS | USB_REQUEST_RECIPIENT_INTERFACE;
-    setup.bRequest = AUDIO_REQUEST_SET_CUR;
-    setup.wValue = (AUDIO_FU_CONTROL_MUTE << 8) | ch;
-    setup.wIndex = (feature_id << 8) | audio_class->ctrl_intf;
-    setup.wLength = 1;
+    setup->bmRequestType = USB_REQUEST_DIR_OUT | USB_REQUEST_CLASS | USB_REQUEST_RECIPIENT_INTERFACE;
+    setup->bRequest = AUDIO_REQUEST_SET_CUR;
+    setup->wValue = (AUDIO_FU_CONTROL_MUTE << 8) | ch;
+    setup->wIndex = (feature_id << 8) | audio_class->ctrl_intf;
+    setup->wLength = 1;
 
     memcpy(g_audio_buf, &mute, 1);
-    return usbh_control_transfer(audio_class->hport, &setup, g_audio_buf);
-}
-
-int usbh_audio_set_mute(struct usbh_audio *audio_class, bool mute, bool is_tx)
-{
-    bool found = false;
-
-    for (uint8_t i = 0; i < audio_class->bInCollection; i++) {
-        if (audio_class->as_msg_table[i].is_tx == is_tx) {
-            for (uint8_t ch = 0; ch <= audio_class->as_msg_table[i].bNrChannels; ch++) {
-                if (audio_class->as_msg_table[i].bmaControls[ch * audio_class->as_msg_table[i].bControlSize] & AUDIO_FU_CONTROL_MUTE) {
-                    int ret = __usbh_audio_set_mute(audio_class, ch, mute, is_tx);
-                    if (ret < 0) {
-                        return ret;
-                    }
-                } else {
-                    continue;
-                }
-            }
-
-            found = true;
-            break;
-        }
+    ret = usbh_control_transfer(audio_class->hport, setup, g_audio_buf);
+    if (ret < 0) {
+        return ret;
     }
-
-    return found ? 0 : -USB_ERR_NODEV;
+    audio_class->as_msg_table[intf - audio_class->ctrl_intf - 1].mute = mute;
+    return ret;
 }
 
 void usbh_audio_list_module(struct usbh_audio *audio_class)
 {
     USB_LOG_INFO("============= Audio module information ===================\r\n");
-    USB_LOG_RAW("bcdADC: %04x\r\n", audio_class->bcdADC);
-    USB_LOG_RAW("Num of stream: %u\r\n", audio_class->bInCollection);
+    USB_LOG_RAW("bcdADC :%04x\r\n", audio_class->bcdADC);
+    USB_LOG_RAW("Num of audio stream :%u\r\n", audio_class->stream_intf_num);
 
-    for (uint8_t i = 0; i < audio_class->bInCollection; i++) {
-        USB_LOG_RAW("\tstream dir: %s\r\n", audio_class->as_msg_table[i].is_tx ? "tx" : "rx");
-        USB_LOG_RAW("\tstream intf: %u\r\n", audio_class->as_msg_table[i].stream_intf);
-        USB_LOG_RAW("\tNum of altsetting: %u\r\n", audio_class->hport->config.intf[audio_class->as_msg_table[i].stream_intf].altsetting_num);
+    for (uint8_t i = 0; i < audio_class->stream_intf_num; i++) {
+        USB_LOG_RAW("\tstream name :%s\r\n", audio_class->as_msg_table[i].stream_name);
+        USB_LOG_RAW("\tstream intf :%u\r\n", audio_class->as_msg_table[i].stream_intf);
+        USB_LOG_RAW("\tNum of altsetting :%u\r\n", audio_class->as_msg_table[i].num_of_altsetting);
 
-        for (uint8_t j = 0; j < audio_class->hport->config.intf[audio_class->as_msg_table[i].stream_intf].altsetting_num; j++) {
+        for (uint8_t j = 0; j < audio_class->as_msg_table[i].num_of_altsetting; j++) {
             if (j == 0) {
-                USB_LOG_RAW("\t\tIgnore altsetting 0\r\n");
+                USB_LOG_RAW("\t\tIngore altsetting 0\r\n");
                 continue;
             }
-            USB_LOG_RAW("\t\tAltsetting: %u\r\n", j);
-            USB_LOG_RAW("\t\t\tbNrChannels: %u\r\n", audio_class->as_msg_table[i].as_format[j].bNrChannels);
-            USB_LOG_RAW("\t\t\tbBitResolution: %u\r\n", audio_class->as_msg_table[i].as_format[j].bBitResolution);
-            USB_LOG_RAW("\t\t\tbSamFreqType: %u\r\n", audio_class->as_msg_table[i].as_format[j].bSamFreqType);
+            USB_LOG_RAW("\t\tAltsetting :%u\r\n", j);
+            USB_LOG_RAW("\t\t\tbNrChannels :%u\r\n", audio_class->as_msg_table[i].as_format[j].bNrChannels);
+            USB_LOG_RAW("\t\t\tbBitResolution :%u\r\n", audio_class->as_msg_table[i].as_format[j].bBitResolution);
+            USB_LOG_RAW("\t\t\tbSamFreqType :%u\r\n", audio_class->as_msg_table[i].as_format[j].bSamFreqType);
 
             for (uint8_t k = 0; k < audio_class->as_msg_table[i].as_format[j].bSamFreqType; k++) {
                 uint32_t freq = 0;
 
                 memcpy(&freq, &audio_class->as_msg_table[i].as_format[j].tSamFreq[3 * k], 3);
-                USB_LOG_RAW("\t\t\t\tSampleFreq: %u\r\n", freq);
+                USB_LOG_RAW("\t\t\t\tSampleFreq :%u\r\n", freq);
             }
         }
     }
@@ -712,15 +387,15 @@ void usbh_audio_list_module(struct usbh_audio *audio_class)
 
 static int usbh_audio_ctrl_connect(struct usbh_hubport *hport, uint8_t intf)
 {
-    struct audio_cs_if_ac_feature_unit_descriptor *feature_desc = NULL;
     int ret;
     uint8_t cur_iface = 0;
     uint8_t cur_iface_count = 0;
     uint8_t cur_alt_setting = 0;
-    const uint8_t *p;
-    const uint8_t *p_ac_desc = NULL;
-    uint32_t ac_desc_length = 0;
-    uint32_t desc_len = 0;
+    uint8_t input_offset = 0;
+    uint8_t output_offset = 0;
+    uint8_t feature_unit_offset = 0;
+    uint8_t *p;
+    struct usbh_audio_ac_msg ac_msg_table[CONFIG_USBHOST_AUDIO_MAX_STREAMS];
 
     struct usbh_audio *audio_class = usbh_audio_class_alloc();
     if (audio_class == NULL) {
@@ -730,108 +405,75 @@ static int usbh_audio_ctrl_connect(struct usbh_hubport *hport, uint8_t intf)
 
     audio_class->hport = hport;
     audio_class->ctrl_intf = intf;
-    usbh_set_intf_data(hport, intf, audio_class);
+    hport->config.intf[intf].priv = audio_class;
 
     p = hport->raw_config_desc;
-    while (desc_len < hport->config.config_desc.wTotalLength) {
+    while (p[DESC_bLength]) {
         switch (p[DESC_bDescriptorType]) {
             case USB_DESCRIPTOR_TYPE_INTERFACE_ASSOCIATION:
-                if (p[2] == audio_class->ctrl_intf) {
-                    cur_iface_count = p[3];
-
-                    if ((cur_iface_count - 1) > CONFIG_USBHOST_AUDIO_MAX_STREAMS) {
-                        USB_LOG_ERR("Audio stream %u exceeds max %u\r\n", (cur_iface_count - 1), CONFIG_USBHOST_AUDIO_MAX_STREAMS);
-                        ret = -USB_ERR_INVAL;
-                        goto errout;
-                    }
-                }
+                cur_iface_count = p[3];
+                USB_ASSERT(cur_iface_count <= CONFIG_USBHOST_AUDIO_MAX_STREAMS);
                 break;
             case USB_DESCRIPTOR_TYPE_INTERFACE:
                 cur_iface = p[INTF_DESC_bInterfaceNumber];
                 cur_alt_setting = p[INTF_DESC_bAlternateSetting];
                 break;
             case USB_DESCRIPTOR_TYPE_ENDPOINT:
-                if (cur_iface == audio_class->ctrl_intf) {
-                    /* ignore endpoint descriptor for control interface */
-                } else if ((cur_iface > audio_class->ctrl_intf) && (cur_iface < (audio_class->ctrl_intf + cur_iface_count))) {
-                    struct usb_endpoint_descriptor *ep_desc = (struct usb_endpoint_descriptor *)p;
-                    if (ep_desc->bEndpointAddress & 0x80) {
-                        audio_class->as_msg_table[cur_iface - audio_class->ctrl_intf - 1].is_tx = false;
-                    } else {
-                        audio_class->as_msg_table[cur_iface - audio_class->ctrl_intf - 1].is_tx = true;
-                    }
-                } else {
-                }
                 break;
             case AUDIO_INTERFACE_DESCRIPTOR_TYPE:
                 if (cur_iface == audio_class->ctrl_intf) {
                     switch (p[DESC_bDescriptorSubType]) {
                         case AUDIO_CONTROL_HEADER: {
-                            if (p[DESC_bLength] < sizeof(struct audio_cs_if_ac_header_descriptor)) {
-                                ret = -USB_ERR_INVAL;
-                                goto errout;
-                            }
-
                             struct audio_cs_if_ac_header_descriptor *desc = (struct audio_cs_if_ac_header_descriptor *)p;
-
-                            if (desc->bInCollection == 0 ||
-                                desc->bInCollection > CONFIG_USBHOST_AUDIO_MAX_STREAMS ||
-                                desc->bcdADC >= 0x0200) {
-                                ret = -USB_ERR_INVAL;
-                                goto errout;
-                            }
-
-                            ret = usbh_audio_check_ac_descriptors(p, hport->config.config_desc.wTotalLength - desc_len);
-                            if (ret < 0) {
-                                goto errout;
-                            }
-
                             audio_class->bcdADC = desc->bcdADC;
                             audio_class->bInCollection = desc->bInCollection;
+                        } break;
+                        case AUDIO_CONTROL_INPUT_TERMINAL: {
+                            struct audio_cs_if_ac_input_terminal_descriptor *desc = (struct audio_cs_if_ac_input_terminal_descriptor *)p;
 
-                            p_ac_desc = p;
-                            ac_desc_length = desc->wTotalLength;
+                            USB_ASSERT(input_offset < CONFIG_USBHOST_AUDIO_MAX_STREAMS);
+
+                            memcpy(&ac_msg_table[input_offset].ac_input, desc, sizeof(struct audio_cs_if_ac_input_terminal_descriptor));
+                            input_offset++;
+                        } break;
+                        case AUDIO_CONTROL_OUTPUT_TERMINAL: {
+                            struct audio_cs_if_ac_output_terminal_descriptor *desc = (struct audio_cs_if_ac_output_terminal_descriptor *)p;
+
+                            USB_ASSERT(output_offset < CONFIG_USBHOST_AUDIO_MAX_STREAMS);
+
+                            memcpy(&ac_msg_table[output_offset].ac_output, desc, sizeof(struct audio_cs_if_ac_output_terminal_descriptor));
+                            output_offset++;
+                        } break;
+                        case AUDIO_CONTROL_FEATURE_UNIT: {
+                            struct audio_cs_if_ac_feature_unit_descriptor *desc = (struct audio_cs_if_ac_feature_unit_descriptor *)p;
+
+                            USB_ASSERT(feature_unit_offset < CONFIG_USBHOST_AUDIO_MAX_STREAMS);
+                            USB_ASSERT(desc->bControlSize == 1);
+                            USB_ASSERT(desc->bLength <= sizeof(struct audio_cs_if_ac_feature_unit_descriptor));
+
+                            memcpy(&ac_msg_table[feature_unit_offset].ac_feature_unit, desc, desc->bLength);
+                            feature_unit_offset++;
                         } break;
                         default:
-                            break;
+                            USB_LOG_ERR("Do not support %02x subtype\r\n", p[DESC_bDescriptorSubType]);
+                            return -USB_ERR_NOTSUPP;
                     }
                 } else if ((cur_iface > audio_class->ctrl_intf) && (cur_iface < (audio_class->ctrl_intf + cur_iface_count))) {
                     switch (p[DESC_bDescriptorSubType]) {
                         case AUDIO_STREAMING_GENERAL: {
-                            if (p[DESC_bLength] < sizeof(struct audio_cs_if_as_general_descriptor)) {
-                                ret = -USB_ERR_INVAL;
-                                goto errout;
-                            }
-
                             struct audio_cs_if_as_general_descriptor *desc = (struct audio_cs_if_as_general_descriptor *)p;
 
                             /* all altsetting have the same general */
                             audio_class->as_msg_table[cur_iface - audio_class->ctrl_intf - 1].stream_intf = cur_iface;
-                            audio_class->as_msg_table[cur_iface - audio_class->ctrl_intf - 1].bTerminalLink = desc->bTerminalLink;
+                            memcpy(&audio_class->as_msg_table[cur_iface - audio_class->ctrl_intf - 1].as_general, desc, sizeof(struct audio_cs_if_as_general_descriptor));
                         } break;
                         case AUDIO_STREAMING_FORMAT_TYPE: {
-                            if (p[DESC_bLength] < 8) {
-                                ret = -USB_ERR_INVAL;
-                                goto errout;
-                            }
-
                             struct audio_cs_if_as_format_type_descriptor *desc = (struct audio_cs_if_as_format_type_descriptor *)p;
 
-                            if (desc->bSamFreqType == 0 ||
-                                desc->bSamFreqType > CONFIG_USBHOST_AUDIO_MAX_SAMPLE_FREQ_NUM ||
-                                desc->bNrChannels == 0 || desc->bNrChannels > CONFIG_USBHOST_AUDIO_MAX_CHANNELS ||
-                                cur_alt_setting >= CONFIG_USBHOST_MAX_INTF_ALTSETTINGS) {
-                                ret = -USB_ERR_INVAL;
-                                goto errout;
-                            }
+                            USB_ASSERT(desc->bSamFreqType == 1);
 
-                            if (p[DESC_bLength] < AUDIO_SIZEOF_FORMAT_TYPE_DESC(desc->bSamFreqType)) {
-                                ret = -USB_ERR_INVAL;
-                                goto errout;
-                            }
-
-                            audio_class->as_msg_table[cur_iface - audio_class->ctrl_intf - 1].bNrChannels = desc->bNrChannels;
-                            memcpy(&audio_class->as_msg_table[cur_iface - audio_class->ctrl_intf - 1].as_format[cur_alt_setting], desc, AUDIO_SIZEOF_FORMAT_TYPE_DESC(desc->bSamFreqType));
+                            audio_class->as_msg_table[cur_iface - audio_class->ctrl_intf - 1].num_of_altsetting = (cur_alt_setting + 1);
+                            memcpy(&audio_class->as_msg_table[cur_iface - audio_class->ctrl_intf - 1].as_format[cur_alt_setting], desc, desc->bLength);
                         } break;
                         default:
                             break;
@@ -841,11 +483,6 @@ static int usbh_audio_ctrl_connect(struct usbh_hubport *hport, uint8_t intf)
             case AUDIO_ENDPOINT_DESCRIPTOR_TYPE:
                 if ((cur_iface > audio_class->ctrl_intf) && (cur_iface < (audio_class->ctrl_intf + cur_iface_count))) {
                     if (p[DESC_bDescriptorSubType] == AUDIO_ENDPOINT_GENERAL) {
-                        if (p[DESC_bLength] < sizeof(struct audio_cs_ep_ep_general_descriptor)) {
-                            ret = -USB_ERR_INVAL;
-                            goto errout;
-                        }
-
                         struct audio_cs_ep_ep_general_descriptor *desc = (struct audio_cs_ep_ep_general_descriptor *)p;
 
                         audio_class->as_msg_table[cur_iface - audio_class->ctrl_intf - 1].ep_attr = desc->bmAttributes;
@@ -856,40 +493,102 @@ static int usbh_audio_ctrl_connect(struct usbh_hubport *hport, uint8_t intf)
                 break;
         }
         /* skip to next descriptor */
-        desc_len += p[DESC_bLength];
         p += p[DESC_bLength];
     }
 
-    if (p_ac_desc == NULL) {
-        USB_LOG_ERR("Fail to find audio control header descriptor\r\n");
-        ret = -USB_ERR_INVAL;
-        goto errout;
+    if ((input_offset != output_offset) && (input_offset != feature_unit_offset)) {
+        USB_LOG_ERR("Audio control descriptor is invalid\r\n");
+        return -USB_ERR_INVAL;
     }
 
-    for (uint8_t i = 0; i < audio_class->bInCollection; i++) {
-        feature_desc = usbh_audio_find_feature_unit(p_ac_desc, ac_desc_length, audio_class->as_msg_table[i].bTerminalLink, audio_class->as_msg_table[i].is_tx);
-        if (feature_desc == NULL) {
-            USB_LOG_ERR("Fail to find feature unit for stream %s\r\n", audio_class->as_msg_table[i].is_tx ? "tx" : "rx");
-            ret = -USB_ERR_INVAL;
-            goto errout;
+    if (cur_iface_count == 0xff) {
+        USB_LOG_ERR("Audio descriptor must have iad descriptor\r\n");
+        return -USB_ERR_INVAL;
+    }
+
+    audio_class->stream_intf_num = input_offset;
+
+    for (uint8_t i = 0; i < audio_class->stream_intf_num; i++) {
+        /* Search 0x0101 in input or output desc */
+        for (uint8_t streamidx = 0; streamidx < audio_class->stream_intf_num; streamidx++) {
+            if (audio_class->as_msg_table[i].as_general.bTerminalLink == ac_msg_table[streamidx].ac_input.bTerminalID) {
+                /* INPUT --> FEATURE UNIT --> OUTPUT */
+                audio_class->as_msg_table[i].input_terminal_id = ac_msg_table[streamidx].ac_input.bTerminalID;
+
+                /* Search input terminal id in feature desc */
+                for (uint8_t featureidx = 0; featureidx < audio_class->stream_intf_num; featureidx++) {
+                    if (ac_msg_table[streamidx].ac_input.bTerminalID == ac_msg_table[featureidx].ac_feature_unit.bSourceID) {
+                        audio_class->as_msg_table[i].feature_terminal_id = ac_msg_table[featureidx].ac_feature_unit.bUnitID;
+
+                        /* Search feature unit id in output desc */
+                        for (uint8_t outputid = 0; outputid < audio_class->stream_intf_num; outputid++) {
+                            if (ac_msg_table[featureidx].ac_feature_unit.bUnitID == ac_msg_table[outputid].ac_output.bSourceID) {
+                                audio_class->as_msg_table[i].output_terminal_id = ac_msg_table[outputid].ac_output.bTerminalID;
+
+                                switch (ac_msg_table[outputid].ac_output.wTerminalType) {
+                                    case AUDIO_OUTTERM_SPEAKER:
+                                        audio_class->as_msg_table[i].stream_name = "speaker";
+                                        break;
+                                    case AUDIO_OUTTERM_HEADPHONES:
+                                        audio_class->as_msg_table[i].stream_name = "headphoens";
+                                        break;
+                                    case AUDIO_OUTTERM_HEADDISPLAY:
+                                        audio_class->as_msg_table[i].stream_name = "headdisplay";
+                                        break;
+                                    default:
+                                        audio_class->as_msg_table[i].stream_name = "unknown";
+                                        break;
+                                }
+                                break;
+                            }
+                        }
+                        break;
+                    }
+                }
+            } else if (audio_class->as_msg_table[i].as_general.bTerminalLink == ac_msg_table[streamidx].ac_output.bTerminalID) {
+                /* OUTPUT --> FEATURE UNIT --> INPUT */
+                audio_class->as_msg_table[i].output_terminal_id = ac_msg_table[streamidx].ac_output.bTerminalID;
+
+                /* Search output terminal id in feature desc */
+                for (uint8_t featureidx = 0; featureidx < audio_class->stream_intf_num; featureidx++) {
+                    if (ac_msg_table[streamidx].ac_output.bSourceID == ac_msg_table[featureidx].ac_feature_unit.bUnitID) {
+                        audio_class->as_msg_table[i].feature_terminal_id = ac_msg_table[featureidx].ac_feature_unit.bUnitID;
+
+                        /* Search feature unit id in input desc */
+                        for (uint8_t inputid = 0; inputid < audio_class->stream_intf_num; inputid++) {
+                            if (ac_msg_table[featureidx].ac_feature_unit.bSourceID == ac_msg_table[inputid].ac_input.bTerminalID) {
+                                audio_class->as_msg_table[i].input_terminal_id = ac_msg_table[inputid].ac_input.bTerminalID;
+
+                                switch (ac_msg_table[inputid].ac_input.wTerminalType) {
+                                    case AUDIO_INTERM_MIC:
+                                        audio_class->as_msg_table[i].stream_name = "mic";
+                                        break;
+                                    default:
+                                        audio_class->as_msg_table[i].stream_name = "unknown";
+                                        break;
+                                }
+                                break;
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
         }
+    }
 
-        if ((feature_desc->bLength < 7) ||
-            (feature_desc->bLength > (sizeof(audio_class->as_msg_table[i].bmaControls) + 7)) ||
-            (feature_desc->bControlSize != 1)) {
-            ret = -USB_ERR_INVAL;
-            goto errout;
+    for (uint8_t i = 0; i < audio_class->stream_intf_num; i++) {
+        if (audio_class->as_msg_table[i].stream_name == NULL) {
+            USB_LOG_ERR("Audio stream search fail\r\n");
+            return -USB_ERR_NODEV;
         }
+    }
 
-        audio_class->as_msg_table[i].feature_unit_id = feature_desc->bUnitID;
-        audio_class->as_msg_table[i].bControlSize = feature_desc->bControlSize;
-
-        usb_memcpy(&audio_class->as_msg_table[i].bmaControls[0], feature_desc->bmaControls, feature_desc->bLength - 7);
-
-        ret = usbh_audio_close(audio_class, audio_class->as_msg_table[i].is_tx);
+    for (uint8_t i = 0; i < audio_class->stream_intf_num; i++) {
+        ret = usbh_audio_close(audio_class, audio_class->as_msg_table[i].stream_name);
         if (ret < 0) {
-            USB_LOG_ERR("Fail to close stream %s\r\n", audio_class->as_msg_table[i].is_tx ? "tx" : "rx");
-            goto errout;
+            USB_LOG_ERR("Fail to close audio stream :%s\r\n", audio_class->as_msg_table[i].stream_name);
+            return ret;
         }
     }
 
@@ -900,30 +599,30 @@ static int usbh_audio_ctrl_connect(struct usbh_hubport *hport, uint8_t intf)
 
     usbh_audio_run(audio_class);
     return 0;
-errout:
-    usbh_set_intf_data(hport, intf, NULL);
-    usbh_audio_class_free(audio_class);
-    return ret;
 }
 
 static int usbh_audio_ctrl_disconnect(struct usbh_hubport *hport, uint8_t intf)
 {
     int ret = 0;
 
-    struct usbh_audio *audio_class = (struct usbh_audio *)usbh_get_intf_data(hport, intf);
+    struct usbh_audio *audio_class = (struct usbh_audio *)hport->config.intf[intf].priv;
 
-    if (audio_class->isoin) {
+    if (audio_class) {
+        if (audio_class->isoin) {
+        }
+
+        if (audio_class->isoout) {
+        }
+
+        if (hport->config.intf[intf].devname[0] != '\0') {
+            usb_osal_thread_schedule_other();
+            USB_LOG_INFO("Unregister Audio Class:%s\r\n", hport->config.intf[intf].devname);
+            usbh_audio_stop(audio_class);
+        }
+
+        usbh_audio_class_free(audio_class);
     }
 
-    if (audio_class->isoout) {
-    }
-
-    usb_osal_thread_schedule_other();
-    USB_LOG_INFO("Unregister Audio Class:%s\r\n", hport->config.intf[intf].devname);
-    usbh_audio_stop(audio_class);
-
-    usbh_set_intf_data(hport, intf, NULL);
-    usbh_audio_class_free(audio_class);
     return ret;
 }
 
@@ -936,7 +635,8 @@ static int usbh_audio_data_connect(struct usbh_hubport *hport, uint8_t intf)
 
 static int usbh_audio_data_disconnect(struct usbh_hubport *hport, uint8_t intf)
 {
-    usbh_set_intf_data(hport, intf, NULL);
+    (void)hport;
+    (void)intf;
     return 0;
 }
 

@@ -9,20 +9,14 @@
 
 #include "usb_cdc.h"
 
-#ifndef CONFIG_USBHOST_SERIAL_BULKIN_SIZE
-#define CONFIG_USBHOST_SERIAL_BULKIN_SIZE 512
-#endif
-
 #define USBH_SERIAL_CTRL_NOCACHE_OFFSET 0
 #define USBH_SERIAL_CTRL_NOCACHE_SIZE   32
 #define USBH_SERIAL_INT_NOCACHE_OFFSET  USB_ALIGN_UP(USBH_SERIAL_CTRL_NOCACHE_SIZE, CONFIG_USB_ALIGN_SIZE)
 #define USBH_SERIAL_INT_NOCACHE_SIZE    32
 #define USBH_SERIAL_RX_NOCACHE_OFFSET   USB_ALIGN_UP((USBH_SERIAL_INT_NOCACHE_OFFSET + USBH_SERIAL_INT_NOCACHE_SIZE), CONFIG_USB_ALIGN_SIZE)
-#define USBH_SERIAL_RX2_NOCACHE_OFFSET  USB_ALIGN_UP((USBH_SERIAL_RX_NOCACHE_OFFSET + CONFIG_USBHOST_SERIAL_BULKIN_SIZE), CONFIG_USB_ALIGN_SIZE)
-
-#if CONFIG_USBHOST_SERIAL_RX_SIZE < CONFIG_USBHOST_SERIAL_BULKIN_SIZE
-#error "CONFIG_USBHOST_SERIAL_RX_SIZE must be greater than or equal to CONFIG_USBHOST_SERIAL_BULKIN_SIZE"
-#endif
+#define USBH_SERIAL_RX_NOCACHE_SIZE     512
+#define USBH_SERIAL_RX2_NOCACHE_OFFSET  USB_ALIGN_UP((USBH_SERIAL_RX_NOCACHE_OFFSET + USBH_SERIAL_RX_NOCACHE_SIZE), CONFIG_USB_ALIGN_SIZE)
+#define USBH_SERIAL_RX2_NOCACHE_SIZE    512
 
 #define USBH_SERIAL_DATABITS_5 5
 #define USBH_SERIAL_DATABITS_6 6
@@ -126,11 +120,7 @@ struct usbh_serial {
     int minor;         /* Serial Port Number (/dev/ttyUSBx or /dev/ttyACMx) */
     int cdc_minor;     /* Serial Port Number (/dev/ttyACMx) */
     uint8_t *iobuffer; /* I/O buffer for serial transfers */
-    uint8_t ref_count; /* Held from successful open until close completes */
-    bool disconnected;
-    bool closing;
-    usb_osal_mutex_t mutex;
-    usb_osal_sem_t close_sem;
+    uint8_t ref_count; /* Reference Count */
     uint32_t open_flags;
     uint32_t rx_timeout_ms;
 
@@ -152,7 +142,6 @@ struct usbh_serial {
     uint8_t rx_buf_index;
     int rx_errorcode;
     usbh_serial_rx_complete_callback_t rx_complete_callback;
-    bool rx_pending;
 
     void *priv;      /* Private Data */
     void *user_data; /* User Data */

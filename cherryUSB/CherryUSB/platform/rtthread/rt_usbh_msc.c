@@ -29,13 +29,9 @@ static rt_err_t rt_udisk_init(rt_device_t dev)
 
     return RT_EOK;
 }
-#if (RTTHREAD_VERSION >= RT_VERSION_CHECK(5, 0, 0))
+
 static rt_ssize_t rt_udisk_read(rt_device_t dev, rt_off_t pos, void *buffer,
                                 rt_size_t size)
-#else
-static rt_size_t rt_udisk_read(rt_device_t dev, rt_off_t pos, void *buffer,
-                               rt_size_t size)
-#endif
 {
     struct usbh_msc *msc_class = (struct usbh_msc *)dev->user_data;
     int ret;
@@ -54,7 +50,7 @@ static rt_size_t rt_udisk_read(rt_device_t dev, rt_off_t pos, void *buffer,
 
     ret = usbh_msc_scsi_read10(msc_class, pos, (uint8_t *)align_buf, size);
     if (ret < 0) {
-        rt_kprintf("usb mass_storage read failed\n");
+        rt_kprintf("usb_cherryUSB mass_storage read failed\n");
         return 0;
     }
 
@@ -66,13 +62,8 @@ static rt_size_t rt_udisk_read(rt_device_t dev, rt_off_t pos, void *buffer,
     return size;
 }
 
-#if (RTTHREAD_VERSION >= RT_VERSION_CHECK(5, 0, 0))
 static rt_ssize_t rt_udisk_write(rt_device_t dev, rt_off_t pos, const void *buffer,
                                  rt_size_t size)
-#else
-static rt_size_t rt_udisk_write(rt_device_t dev, rt_off_t pos, const void *buffer,
-                                rt_size_t size)
-#endif
 {
     struct usbh_msc *msc_class = (struct usbh_msc *)dev->user_data;
     int ret;
@@ -92,7 +83,7 @@ static rt_size_t rt_udisk_write(rt_device_t dev, rt_off_t pos, const void *buffe
 
     ret = usbh_msc_scsi_write10(msc_class, pos, (uint8_t *)align_buf, size);
     if (ret < 0) {
-        rt_kprintf("usb mass_storage write failed\n");
+        rt_kprintf("usb_cherryUSB mass_storage write failed\n");
         return 0;
     }
 
@@ -178,7 +169,7 @@ void usbh_msc_run(struct usbh_msc *msc_class)
 
     rt_device_register(dev, name, RT_DEVICE_FLAG_RDWR | RT_DEVICE_FLAG_REMOVABLE | RT_DEVICE_FLAG_STANDALONE);
 
-    usb_osal_thread_create("usbh_msc", 2048, CONFIG_USBHOST_PSC_PRIO - 1, usbh_msc_thread, msc_class);
+    usb_osal_thread_create("usbh_msc", 2048, CONFIG_USBHOST_PSC_PRIO + 1, usbh_msc_thread, msc_class);
 }
 
 void usbh_msc_stop(struct usbh_msc *msc_class)

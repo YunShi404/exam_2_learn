@@ -34,7 +34,7 @@ struct usbh_iso_frame_packet {
  * Structure containing the USB Urb configuration.
  */
 struct usbh_urb {
-    usb_dlist_t list;
+    usb_slist_t list;
     void *hcpriv;
     struct usbh_hubport *hport;
     struct usb_endpoint_descriptor *ep;
@@ -59,31 +59,14 @@ struct usbh_urb {
 };
 
 /**
- * @brief USB host controller driver.
- *
- * Structure containing the USB host controller driver.
- */
-struct usbh_hc_driver {
-    const char *driver_name;
-    const char *driver_desc;
-    int (*init)(struct usbh_bus *bus);
-    int (*deinit)(struct usbh_bus *bus);
-    uint16_t (*get_frame_number)(struct usbh_bus *bus);
-    int (*roothub_control)(struct usbh_bus *bus, struct usb_setup_packet *setup, uint8_t *buf);
-    int (*submit_urb)(struct usbh_urb *urb);
-    int (*kill_urb)(struct usbh_urb *urb);
-    void (*irq_handler)(uint8_t busid);
-};
-
-/**
- * @brief usb host controller hardware init.
+ * @brief usb_cherryUSB host controller hardware init.
  *
  * @return On success will return 0, and others indicate fail.
  */
 int usb_hc_init(struct usbh_bus *bus);
 
 /**
- * @brief usb host controller hardware deinit.
+ * @brief usb_cherryUSB host controller hardware deinit.
  *
  * @return On success will return 0, and others indicate fail.
  */
@@ -105,7 +88,7 @@ uint16_t usbh_get_frame_number(struct usbh_bus *bus);
 int usbh_roothub_control(struct usbh_bus *bus, struct usb_setup_packet *setup, uint8_t *buf);
 
 /**
- * @brief Submit a usb transfer request to an endpoint.
+ * @brief Submit a usb_cherryUSB transfer request to an endpoint.
  *
  * If timeout is not zero, this function will be in poll transfer mode,
  * otherwise will be in async transfer mode.

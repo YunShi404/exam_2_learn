@@ -32,7 +32,7 @@ struct rp2040_ep_state {
 
     volatile uint32_t *endpoint_control; /*!< Endpoint control register */
     volatile uint32_t *buffer_control;   /*!< Buffer control register */
-    uint8_t *data_buffer;                /*!< Buffer pointer in usb dpram */
+    uint8_t *data_buffer;                /*!< Buffer pointer in usb_cherryUSB dpram */
     uint8_t next_pid;                    /*!< Toggle after each packet (unless replying to a SETUP) */
 };
 
@@ -95,7 +95,7 @@ static void usb_start_transfer(struct rp2040_ep_state *ep, uint8_t *buf, uint16_
     }
 
     if (USB_EP_DIR_IS_IN(ep->ep_addr)) {
-        /*!< Need to copy the data from the user buffer to the usb memory */
+        /*!< Need to copy the data from the user buffer to the usb_cherryUSB memory */
         if (buf != NULL) {
             memcpy((void *)ep->data_buffer, (void *)buf, len);
         }
@@ -150,14 +150,14 @@ int usb_dc_init(uint8_t busid)
 
     irq_add_shared_handler(USBCTRL_IRQ, rp2040_usbd_irq, PICO_SHARED_IRQ_HANDLER_HIGHEST_ORDER_PRIORITY);
 
-    // Reset usb controller
+    // Reset usb_cherryUSB controller
     reset_unreset_block_num_wait_blocking(RESET_USBCTRL);
 
     /*!< Clear any previous state just in case */
     memset(usb_hw, 0, sizeof(*usb_hw));
     memset(usb_dpram, 0, sizeof(*usb_dpram));
 
-    /*!< Mux the controller to the onboard usb phy */
+    /*!< Mux the controller to the onboard usb_cherryUSB phy */
     usb_hw->muxing = USB_USB_MUXING_TO_PHY_BITS | USB_USB_MUXING_SOFTCON_BITS;
 
 #if FORCE_VBUS_DETECT

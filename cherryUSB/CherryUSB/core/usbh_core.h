@@ -67,9 +67,6 @@ enum usbh_event_type {
 #define USB_CLASS_MATCH_INTF_NUM      0x0020
 #define USB_CLASS_MATCH_VID_PID       (USB_CLASS_MATCH_VENDOR | USB_CLASS_MATCH_PRODUCT)
 
-#define usbh_set_intf_data(hport, intf_index, data) ((hport)->config.intf[(intf_index)].priv = (data))
-#define usbh_get_intf_data(hport, intf_index)       ((hport)->config.intf[(intf_index)].priv)
-
 #define CLASS_CONNECT(hport, i)    ((hport)->config.intf[i].class_driver->connect(hport, i))
 #define CLASS_DISCONNECT(hport, i) ((hport)->config.intf[i].class_driver->disconnect(hport, i))
 
@@ -110,7 +107,6 @@ struct usbh_class_info {
 struct usbh_hubport;
 struct usbh_class_driver {
     const char *driver_name;
-    const char *driver_desc;
     int (*connect)(struct usbh_hubport *hport, uint8_t intf);
     int (*disconnect)(struct usbh_hubport *hport, uint8_t intf);
 };
@@ -178,6 +174,7 @@ struct usbh_hub {
     struct usb_endpoint_descriptor *intin;
     struct usbh_urb intin_urb;
     uint8_t *int_buffer;
+    struct usb_osal_timer *int_timer;
 };
 
 struct usbh_devaddr_map {
@@ -208,9 +205,6 @@ struct usbh_bus {
     usb_osal_mq_t hub_mq;
     usb_osal_sem_t hub_sem;
     usbh_event_handler_t event_handler;
-#if defined(CONFIG_USBHOST_MULT_HC)
-    const struct usbh_hc_driver *hc_driver;
-#endif
 };
 
 static inline void usbh_control_urb_fill(struct usbh_urb *urb,
@@ -317,9 +311,6 @@ int usbh_get_string_desc(struct usbh_hubport *hport, uint8_t index, uint8_t *out
  */
 int usbh_set_interface(struct usbh_hubport *hport, uint8_t intf, uint8_t altsetting);
 
-#if defined(CONFIG_USBHOST_MULT_HC)
-void usbh_register_hc_driver(uint8_t busid, const struct usbh_hc_driver *driver);
-#endif
 int usbh_initialize(uint8_t busid, uintptr_t reg_base, usbh_event_handler_t event_handler);
 int usbh_deinitialize(uint8_t busid);
 void *usbh_find_class_instance(const char *devname);

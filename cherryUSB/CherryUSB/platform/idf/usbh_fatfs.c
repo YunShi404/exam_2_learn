@@ -9,7 +9,6 @@
 #include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "esp_idf_version.h"
 #include "esp_log.h"
 #include "esp_check.h"
 #include "diskio_impl.h"
@@ -216,16 +215,12 @@ esp_err_t msc_host_vfs_register(struct usbh_msc *msc_class,
     strcpy(vfs->base_path, base_path);
     vfs->pdrv = pdrv;
 
-#if ESP_IDF_VERSION > ESP_IDF_VERSION_VAL(6, 0, 0)
     esp_vfs_fat_conf_t conf = {
         .base_path = base_path,
         .fat_drive = drive,
         .max_files = mount_config->max_files,
     };
     ret = esp_vfs_fat_register(&conf, &fs);
-#else
-    ret = esp_vfs_fat_register(base_path, drive, mount_config->max_files, &fs);
-#endif
     ESP_GOTO_ON_ERROR(ret, fail, TAG, "Failed to register filesystem, error=%s", esp_err_to_name(ret));
     vfs->fs = fs;
 
@@ -286,7 +281,7 @@ static void usbh_msc_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV)
     };
     ESP_LOGI(TAG, "Mounting msc host filesystem");
 
-    if (msc_host_vfs_register(msc_class, "/usb", &mount_config) != ESP_OK) {
+    if (msc_host_vfs_register(msc_class, "/usb_cherryUSB", &mount_config) != ESP_OK) {
         ESP_LOGE(TAG, "msc_host_vfs_register fail");
         return;
     }
@@ -297,7 +292,7 @@ static void usbh_msc_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV)
 
 void usbh_msc_run(struct usbh_msc *msc_class)
 {
-    usb_osal_thread_create("usbh_msc", 2048, CONFIG_USBHOST_PSC_PRIO - 1, usbh_msc_thread, msc_class);
+    usb_osal_thread_create("usbh_msc", 2048, CONFIG_USBHOST_PSC_PRIO + 1, usbh_msc_thread, msc_class);
 }
 
 void usbh_msc_stop(struct usbh_msc *msc_class)

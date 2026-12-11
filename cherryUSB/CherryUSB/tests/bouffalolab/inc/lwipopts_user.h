@@ -17,9 +17,7 @@
  * available (and you have to watch out for yourself that you don't access
  * lwIP functions/structures from more than one context at a time!)
  */
-#ifndef NO_SYS
 #define NO_SYS 0
-#endif
 
 /**
  * LWIP_TIMERS==0: Drop support for sys_timeout and lwip-internal cyclic timers.
@@ -47,7 +45,7 @@
  * ATTENTION: This is required when using lwIP from more than one context! If
  * you disable this, you must be sure what you are doing!
  */
-#define SYS_LIGHTWEIGHT_PROT (!NO_SYS)
+#define SYS_LIGHTWEIGHT_PROT 1
 
 /*
    ------------------------------------
@@ -65,7 +63,7 @@
    lwIP is compiled. 4 byte alignment -> define MEM_ALIGNMENT to 4, 2
    byte alignment -> define MEM_ALIGNMENT to 2. */
 #ifndef MEM_ALIGNMENT
-#define MEM_ALIGNMENT 4
+#define MEM_ALIGNMENT 64
 #endif
 
 /* MEM_SIZE: the size of the heap memory. If the application will send
@@ -85,7 +83,7 @@ a lot of data that needs to be copied, this should be set high. */
  * this should be set high.
  */
 #ifndef MEMP_NUM_PBUF
-#define MEMP_NUM_PBUF 32
+#define MEMP_NUM_PBUF 100
 #endif
 
 /**
@@ -126,7 +124,7 @@ a lot of data that needs to be copied, this should be set high. */
  * (requires the LWIP_TCP option)
  */
 #ifndef MEMP_NUM_TCP_SEG
-#define MEMP_NUM_TCP_SEG TCP_SND_QUEUELEN
+#define MEMP_NUM_TCP_SEG 40
 #endif
 
 /**
@@ -139,12 +137,19 @@ a lot of data that needs to be copied, this should be set high. */
 #endif
 
 /**
- * MEMP_NUM_TCPIP_MSG_INPKT: the number of struct tcpip_msg, which are used
- * for incoming packets.
- * (only needed if you use tcpip.c)
+ * MEMP_NUM_NETBUF: the number of struct netbufs.
+ * (only needed if you use the sequential API, like api_lib.c)
  */
-#ifndef MEMP_NUM_TCPIP_MSG_INPKT
-#define MEMP_NUM_TCPIP_MSG_INPKT        (TCPIP_MBOX_SIZE / 2)
+#ifndef MEMP_NUM_NETBUF
+#define MEMP_NUM_NETBUF 2
+#endif
+
+/**
+ * MEMP_NUM_NETCONN: the number of struct netconns.
+ * (only needed if you use the sequential API, like api_lib.c)
+ */
+#ifndef MEMP_NUM_NETCONN
+#define MEMP_NUM_NETCONN 4
 #endif
 
 /*
@@ -178,7 +183,7 @@ a lot of data that needs to be copied, this should be set high. */
  * interfaces. If you are going to run lwIP on a device with only one network
  * interface, define this to 0.
  */
-#define IP_FORWARD (!LWIP_SINGLE_NETIF)
+#define IP_FORWARD 1
 
 /**
  * IP_REASSEMBLY==1: Reassemble incoming fragmented IP packets. Note that
@@ -291,7 +296,7 @@ a lot of data that needs to be copied, this should be set high. */
  * To achieve good performance, this should be at least 2 * TCP_MSS.
  */
 #ifndef TCP_SND_BUF
-#define TCP_SND_BUF (16 * TCP_MSS)
+#define TCP_SND_BUF (8 * TCP_MSS)
 #endif
 
 /**
@@ -316,7 +321,7 @@ a lot of data that needs to be copied, this should be set high. */
  * PBUF_POOL_SIZE: the number of buffers in the pbuf pool.
  */
 #ifndef PBUF_POOL_SIZE
-#define PBUF_POOL_SIZE 32
+#define PBUF_POOL_SIZE 16
 #endif
 
 /* PBUF_POOL_BUFSIZE: the size of each pbuf in the pbuf pool. */
@@ -348,7 +353,7 @@ a lot of data that needs to be copied, this should be set high. */
 /**
  * LWIP_NETIF_API==1: Support netif api (in netifapi.c)
  */
-#define LWIP_NETIF_API (!NO_SYS)
+#define LWIP_NETIF_API 1
 
 /**
  * LWIP_NETIF_STATUS_CALLBACK==1: Support a callback function whenever an interface
@@ -396,7 +401,7 @@ a lot of data that needs to be copied, this should be set high. */
 /**
  * LWIP_NETCONN==1: Enable Netconn API (require to use api_lib.c)
  */
-#define LWIP_NETCONN (!NO_SYS)
+#define LWIP_NETCONN 1
 
 /*
    ------------------------------------
@@ -406,7 +411,7 @@ a lot of data that needs to be copied, this should be set high. */
 /**
  * LWIP_SOCKET==1: Enable Socket API (require to use sockets.c)
  */
-#define LWIP_SOCKET (!NO_SYS)
+#define LWIP_SOCKET 1
 
 /**
  * LWIP_SO_SNDTIMEO==1: Enable send timeout for sockets/netconns and

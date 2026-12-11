@@ -1,5 +1,5 @@
 /****************************************************************************
- * include/nuttx/usb/ehci.h
+ * include/nuttx/usb_cherryUSB/ehci.h
  *
  * Licensed to the Apache Software Foundation (ASF) under one or more
  * contributor license agreements.  See the NOTICE file distributed with

@@ -12,6 +12,7 @@
 #define CHERRYUSB_CONFIG_H
 
 #include "rtconfig.h"
+#include <rtthread.h> 
 
 /* ================ USB common Configuration ================ */
 
@@ -21,9 +22,9 @@ void *usb_sys_mem_malloc(size_t size);
 void usb_sys_mem_free(void *ptr);
 void *usb_sys_malloc_align(size_t align, size_t size);
 
-#define usb_malloc(size)       usb_sys_mem_malloc(size)
-#define usb_free(ptr)          usb_sys_mem_free(ptr)
-#define usb_align(align, size) usb_sys_malloc_align(align, size)
+#define usb_malloc(size)        usb_sys_mem_malloc(size)
+#define usb_free(ptr)           usb_sys_mem_free(ptr)
+#define usb_align(align, size)  usb_sys_malloc_align(align, size)
 
 unsigned long usb_hc_get_register_base(uint32_t id);
 unsigned long usb_dc_get_register_base(uint32_t id);
@@ -129,7 +130,7 @@ unsigned long usb_dc_get_register_base(uint32_t id);
 #define CONFIG_USBHOST_DEV_NAMELEN 16
 
 #ifndef CONFIG_USBHOST_PSC_PRIO
-#define CONFIG_USBHOST_PSC_PRIO 29
+#define CONFIG_USBHOST_PSC_PRIO 0
 #endif
 #ifndef CONFIG_USBHOST_PSC_STACKSIZE
 #define CONFIG_USBHOST_PSC_STACKSIZE 8192
@@ -155,7 +156,7 @@ unsigned long usb_dc_get_register_base(uint32_t id);
 #define CONFIG_USBHOST_MSC_TIMEOUT 5000
 #endif
 
-/* This parameter affects usb performance, and depends on (TCP_WND)tcp eceive windows size,
+/* This parameter affects usb_cherryUSB performance, and depends on (TCP_WND)tcp eceive windows size,
  * you can change to 2K ~ 16K and must be larger than TCP RX windows size in order to avoid being overflow.
  */
 #ifndef CONFIG_USBHOST_RNDIS_ETH_MAX_RX_SIZE
@@ -167,7 +168,7 @@ unsigned long usb_dc_get_register_base(uint32_t id);
 #define CONFIG_USBHOST_RNDIS_ETH_MAX_TX_SIZE (2048)
 #endif
 
-/* This parameter affects usb performance, and depends on (TCP_WND)tcp eceive windows size,
+/* This parameter affects usb_cherryUSB performance, and depends on (TCP_WND)tcp eceive windows size,
  * you can change to 2K ~ 16K and must be larger than TCP RX windows size in order to avoid being overflow.
  */
 #ifndef CONFIG_USBHOST_CDC_NCM_ETH_MAX_RX_SIZE
@@ -178,7 +179,7 @@ unsigned long usb_dc_get_register_base(uint32_t id);
 #define CONFIG_USBHOST_CDC_NCM_ETH_MAX_TX_SIZE (2048)
 #endif
 
-/* This parameter affects usb performance, and depends on (TCP_WND)tcp eceive windows size,
+/* This parameter affects usb_cherryUSB performance, and depends on (TCP_WND)tcp eceive windows size,
  * you can change to 2K ~ 16K and must be larger than TCP RX windows size in order to avoid being overflow.
  */
 #ifndef CONFIG_USBHOST_ASIX_ETH_MAX_RX_SIZE
@@ -189,7 +190,7 @@ unsigned long usb_dc_get_register_base(uint32_t id);
 #define CONFIG_USBHOST_ASIX_ETH_MAX_TX_SIZE (2048)
 #endif
 
-/* This parameter affects usb performance, and depends on (TCP_WND)tcp eceive windows size,
+/* This parameter affects usb_cherryUSB performance, and depends on (TCP_WND)tcp eceive windows size,
  * you can change to 2K ~ 16K and must be larger than TCP RX windows size in order to avoid being overflow.
  */
 #ifndef CONFIG_USBHOST_RTL8152_ETH_MAX_RX_SIZE
@@ -259,7 +260,7 @@ unsigned long usb_dc_get_register_base(uint32_t id);
 #define CONFIG_USB_XHCI_HCCR_OFFSET (0x0)
 
 /* ---------------- PUSB2 Configuration ---------------- */
-#define CONFIG_USB_PUSB2_BUS_NUM 3U
-#define CONFIG_USB_PUSB2_BUS_ID  0U
+#define CONFIG_USB_PUSB2_BUS_NUM  3U
+#define CONFIG_USB_PUSB2_BUS_ID   0U
 
 #endif

@@ -39,7 +39,7 @@ GD IP 问题
 
 GD IP 采用 DWC2，但是读取的硬件参数都是 0（我也不懂为什么不给人知道），因此需要用户自行知道硬件信息，从 1.5.0 开始由于需要读取硬件信息，因此无法直接使用。
 
-其次 GD 复位以后无法使用 EPDIS 功能关闭端点，需要用户删除 reset 中断中的以下代码（从 1.7.0 开始不需要加了，默认不再 EPDIS）：
+其次 GD 复位以后无法使用 EPDIS 功能关闭端点，需要用户删除 reset 中断中的以下代码：
 
 .. code-block:: C
 
@@ -47,8 +47,6 @@ GD IP 采用 DWC2，但是读取的硬件参数都是 0（我也不懂为什么�
     USB_OTG_OUTEP(i)->DOEPCTL = (USB_OTG_DOEPCTL_EPDIS | USB_OTG_DOEPCTL_SNAK);
 
 除此之外可能存在其他未知 BUG，请自行测试。
-
-.. note:: 从 1.7.0 开始，新增 dwc2_get_gd_reg，用于软件模拟 DWC2 参数寄存器信息，以替换硬件参数寄存器
 
 开启 USB_LOG_DBG 后无法枚举
 ----------------------------------------------------------------
@@ -83,7 +81,7 @@ This dwc2 version does not support dma mode, so stop working
 OTG 有哪些芯片支持
 ------------------------------
 
-当前主线仅 hpmicro 支持，厂家 sdk 则包括 phytuim，artinchip, nuvoton 芯片支持 OTG 功能，通过 ID 引脚或者 UCSI-ACPI 自动切换主从模式，其他芯片请使用手动切换模式 OR 自行实现添加 ID 识别的驱动。
+当前主线仅 HPM 芯片支持 OTG 功能，通过 ID 引脚自动切换主从模式，其他芯片请使用手动切换模式 OR 自行实现添加 ID 识别的驱动。
 
 PC 识别的 COM 口如何更改名称
 ----------------------------------------------------------------
@@ -103,7 +101,6 @@ CONFIG_USB_HS 何时使用
 ----------------------------------------------------------------
 
 当你的芯片硬件支持高速，并想初始化成高速模式时开启，相关 IP 会根据该宏配置内部或者外部 高速 PHY。
-需要注意，对于多 port 的情况，如果没有特别配置（比如某个口只支持全速，则该宏无效），否则所有 port 都会初始化成高速模式。
 
 Failed to enable port
 ----------------------------------------------------------------
@@ -118,11 +115,10 @@ Failed to enable port
 USB_ERR_NAK 说明
 ----------------------------------------------------------------
 
-USB_ERR_NAK 只存在于 DWC2 buffer dma/slave 模式(我们不使用 slave 模式)，DWC2 在 buffer dma模式下对于中断传输不支持硬件处理 NAK 中断，因此需要软件处理，导致 NAK 中断非常多。
-**从 1.7.0 开始驱动内部会根据 SOF 中断 + 端点 binterval 间隔调度，不再需要用户使用软件定时器， 旧版本仅支持 1ms or  125us 的调度**。
-DWC2 scatter/gather dma 模式下则全部由硬件处理，但是不支持 split 传输。总结， **食之无味，弃之可惜**。
+USB_ERR_NAK 只存在于 DWC2 buffer dma/slave 模式(我们不使用 slave 模式)，DWC2 在 buffer dma模式下对于中断传输不支持硬件处理 NAK 中断，因此需要软件处理，导致 NAK 中断非常多，建议搭配定时器使用。
+DWC2 scatter/gather dma 模式下全部由硬件处理，但是不支持 split 传输。总结， **食之无味，弃之可惜**。
 
-USB host 连接 USB 网卡无法联网问题
+USB host 连接 USB 网卡问题
 ----------------------------------------------------------------
 
 表现为能识别网卡并且分配到 IP 地址，但是无法 ping 通，这是因为网卡自身需要开启自动拨号，通常需要使用 AT 口设置。具体为 EC20/ML307 等模块。
@@ -139,71 +135,3 @@ USB host 连接 USB 网卡无法联网问题
 
 - 在未开启 CONFIG_USB_DCACHE_ENABLE 时，仅 DWC2/WCH/AIC IP 需要 4字节对齐，其余 1字节对齐即可。
 - 在开启 CONFIG_USB_DCACHE_ENABLE 时，所有 IP 都需要对齐到 CONFIG_USB_ALIGN_SIZE 字节
-
-主机优先级相关注意事项
--------------------------------------------------
-
-枚举线程优先级需要比所有用到 submit 地方的 USB APP 优先级低。
-
-主机 urb 的生命周期
--------------------------------------------------
-
-从枚举开始到断开结束，中途不可以随意清除 urb。
-
-主机 class 变量生命周期的处理
--------------------------------------------------
-
-当前每个 class 提供了 disconnect 函数，当这个函数执行完成后，class 的资源就准备释放了，因此，其他地方就不可以再访问该资源。可以选择以下方式处理：
-
-- 使用信号量等待，前提所有的 class 资源都在这个线程中处理
-
-.. code-block:: C
-
-    static usb_osal_sem_t xxx_exit_sem;
-
-    /* 启动任务前执行；初始计数为 0 */
-    xxx_exit_sem = usb_osal_sem_create(0);
-
-    static void xxx_thread(void *arg)
-    {
-        struct usbh_xxx *xxx = arg;
-        int ret;
-
-        while (xxx->hport->connected) {
-            ret = usbh_submit_urb(&xxx->xxxin_urb);
-            if (ret < 0) {
-                break;
-            }
-
-            /* 处理数据 */
-        }
-
-        /* 在这里完成其他收尾 */
-
-        usb_osal_sem_give(xxx_exit_sem);
-        /* 从这里开始，不能再访问 xxx、URB 或相关 buffer */
-        usb_osal_thread_delete(NULL);
-    }
-
-    void usbh_xxx_stop(struct usbh_xxx *xxx)
-    {
-        /* 等待任务退出 */
-        usb_osal_sem_take(xxx_exit_sem, USB_OSAL_WAIT_FOREVER);
-    }
-
-- 直接删除线程，前提所有的 class 资源都在这个线程中处理
-
-.. code-block:: C
-
-    void usbh_xxx_stop(struct usbh_xxx *xxx)
-    {
-        usb_osal_thread_delete(xxx->thread);
-    }
-
-.. note:: serial，网络相关的 class 不需要用户额外处理
-
-主机 class 驱动编写注意事项
--------------------------------------------------
-
-- 禁止在 class 驱动中调用非控制传输的请求，class 驱动只做枚举相关功能
-- 禁止在 class 驱动中使用除了控制传输的阻塞功能，否则影响插拔时效

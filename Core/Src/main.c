@@ -33,6 +33,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+
 #include <stdio.h>
 #include <string.h>
 #include "led.h"
@@ -46,8 +47,9 @@
 #include "fdb_def.h"
 #include "flashdb.h"
 #include "pid.h"
-#include "usb_cdc.h"
 #include "W25Q64_Flash.h"
+#include "bsp_usb_cdc.h"
+
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -81,13 +83,7 @@ void MX_FREERTOS_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-static void uart_rx_callback(uint8_t *data, uint16_t length)
-{
-    (void)data;//AI不知道什么时候偷偷写的，不知道什么作用
-    (void)length;
 
-    UART_data_process_over(UART_1);
-}
 struct fdb_kvdb g_kvdb;
 /* USER CODE END 0 */
 
@@ -140,14 +136,11 @@ int main(void)
   MX_USB_OTG_HS_PCD_Init();
   MX_OCTOSPI1_Init();
   /* USER CODE BEGIN 2 */
-  if (USB_CDC_Init() != USB_CDC_OK)
-  {
-    Error_Handler();
-  }
   LED_Init();
   Motor_Init(FDCAN_1, &hfdcan1, GM6020);
   UART_Init(UART_5, &huart5, Remote_rx);//遥控器
-  UART_Init(UART_1, &huart1, uart_rx_callback);//vofa
+
+  usb_cdc_init();
   BMI088_init();
   fdb_err_t ret;
   ret = fdb_kvdb_init(&g_kvdb, "waiting_for_rename", W25Q64_KVDB_PART_NAME, NULL, NULL);

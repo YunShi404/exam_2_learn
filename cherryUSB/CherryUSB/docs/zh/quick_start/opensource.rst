@@ -56,6 +56,9 @@
     * - phobia
       - rombrew
       - https://github.com/rombrew/phobia
+    * - FMT-Firmware
+      - Firmament-Autopilot
+      - https://github.com/Firmament-Autopilot/FMT-Firmware
     * - sdk-bsp-stm32h7r-realthread-artpi2
       - RT-Thread
       - https://github.com/RT-Thread-Studio/sdk-bsp-stm32h7r-realthread-artpi2
@@ -68,18 +71,3 @@
     * - f1c200s_library
       - lhdjply
       - https://gitee.com/lhdjply/f1c200s_library
-    * - MuseCube
-      - dydcyy-gh
-      - https://github.com/dydcyy-gh/MuseCube
-    * - zmk
-      - OpenSiFli
-      - https://github.com/OpenSiFli/zmk
-    * - esp-hosted-mcu
-      - espressif
-      - https://github.com/espressif/esp-hosted-mcu
-    * - ds5dongle-bl618-opensource
-      - sqlCRT
-      - https://github.com/sqlCRT/ds5dongle-bl618-opensource
-    * - zephyr-components
-      - YuzukiHD
-      - https://github.com/YuzukiHD/zephyr-components

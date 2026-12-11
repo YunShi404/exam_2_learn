@@ -156,19 +156,18 @@ void usbh_hid_callback(void *arg, int nbytes)
 {
     struct usbh_hid *hid_class = (struct usbh_hid *)arg;
 
-    if (nbytes < 0) {
-        USB_LOG_ERR("int transfer error: %d\r\n", nbytes);
-        return;
-    }
-
     if (nbytes > 0) {
         for (int i = 0; i < nbytes; i++) {
             USB_LOG_RAW("0x%02x ", hid_buffer[i]);
         }
         USB_LOG_RAW("nbytes:%d\r\n", (unsigned int)nbytes);
+        usbh_int_urb_fill(&hid_class->intin_urb, hid_class->hport, hid_class->intin, hid_buffer, hid_class->intin->wMaxPacketSize, 0, usbh_hid_callback, hid_class);
+        usbh_submit_urb(&hid_class->intin_urb);
+    } else if (nbytes == -USB_ERR_NAK) { /* only dwc2 should do this */
+        usbh_int_urb_fill(&hid_class->intin_urb, hid_class->hport, hid_class->intin, hid_buffer, hid_class->intin->wMaxPacketSize, 0, usbh_hid_callback, hid_class);
+        usbh_submit_urb(&hid_class->intin_urb);
+    } else {
     }
-    usbh_int_urb_fill(&hid_class->intin_urb, hid_class->hport, hid_class->intin, hid_buffer, hid_class->intin->wMaxPacketSize, 0, usbh_hid_callback, hid_class);
-    usbh_submit_urb(&hid_class->intin_urb);
 }
 
 static void usbh_hid_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV)
@@ -178,6 +177,7 @@ static void usbh_hid_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV)
 
     /* test with only one buffer, if you have more hid class, modify by yourself */
 
+    /* Suggest you to use timer for int transfer and use ep interval */
     usbh_int_urb_fill(&hid_class->intin_urb, hid_class->hport, hid_class->intin, hid_buffer, hid_class->intin->wMaxPacketSize, 0, usbh_hid_callback, hid_class);
     ret = usbh_submit_urb(&hid_class->intin_urb);
     if (ret < 0) {
@@ -368,7 +368,7 @@ void usbh_serial_run(struct usbh_serial *serial)
         return;
     }
     serial_is_opened = true;
-    usb_osal_thread_create("usbh_serial", 2048, CONFIG_USBHOST_PSC_PRIO - 1, usbh_serial_thread, serial);
+    usb_osal_thread_create("usbh_serial", 2048, CONFIG_USBHOST_PSC_PRIO + 1, usbh_serial_thread, serial);
 }
 
 void usbh_serial_stop(struct usbh_serial *serial)
@@ -380,7 +380,7 @@ void usbh_serial_stop(struct usbh_serial *serial)
 #ifdef CONFIG_TEST_USBH_HID
 void usbh_hid_run(struct usbh_hid *hid_class)
 {
-    usb_osal_thread_create("usbh_hid", 2048, CONFIG_USBHOST_PSC_PRIO - 1, usbh_hid_thread, hid_class);
+    usb_osal_thread_create("usbh_hid", 2048, CONFIG_USBHOST_PSC_PRIO + 1, usbh_hid_thread, hid_class);
 }
 
 void usbh_hid_stop(struct usbh_hid *hid_class)
@@ -391,7 +391,7 @@ void usbh_hid_stop(struct usbh_hid *hid_class)
 #ifdef CONFIG_TEST_USBH_MSC
 void usbh_msc_run(struct usbh_msc *msc_class)
 {
-    usb_osal_thread_create("usbh_msc", 2048, CONFIG_USBHOST_PSC_PRIO - 1, usbh_msc_thread, msc_class);
+    usb_osal_thread_create("usbh_msc", 2048, CONFIG_USBHOST_PSC_PRIO + 1, usbh_msc_thread, msc_class);
 }
 
 void usbh_msc_stop(struct usbh_msc *msc_class)

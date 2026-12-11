@@ -65,6 +65,8 @@ if PKG_USING_CHERRYUSB
                 bool "chipidea_custom"
             config PKG_CHERRYUSB_DEVICE_KINETIS_MCX
                 bool "kinetis_mcx"
+            config PKG_CHERRYUSB_DEVICE_KINETIS_MM32
+                bool "kinetis_mm32"
             config PKG_CHERRYUSB_DEVICE_KINETIS_CUSTOM
                 bool "kinetis_custom"
             config PKG_CHERRYUSB_DEVICE_BL
@@ -75,14 +77,8 @@ if PKG_USING_CHERRYUSB
                 bool "aic"
             config PKG_CHERRYUSB_DEVICE_RP2040
                 bool "rp2040"
-            config PKG_CHERRYUSB_DEVICE_RENESAS
-                bool "renesas"
-            config PKG_CHERRYUSB_DEVICE_CH32_USBFS
-                bool "ch32_usbfs"
-            config PKG_CHERRYUSB_DEVICE_CH32_USBHS
-                bool "ch32_usbhs"
-            config PKG_CHERRYUSB_DEVICE_CH32_USBSS
-                bool "ch32_usbss"
+            config PKG_CHERRYUSB_DEVICE_CH32
+                bool "ch32"
             config PKG_CHERRYUSB_DEVICE_PUSB2
                 bool "pusb2"
         endchoice
@@ -137,32 +133,14 @@ if PKG_USING_CHERRYUSB
             prompt "Enable usb adb device"
             default n
 
-        config PKG_CHERRYUSB_DEVICE_ADB_SYNC
-            bool
-            prompt "Enable usb adb sync service"
-            default n
-            select RT_USING_DFS
-            select RT_USING_DFS_ELMFAT
-            select DFS_USING_POSIX
-
         config PKG_CHERRYUSB_DEVICE_DFU
             bool
             prompt "Enable usb dfu device"
             default n
 
-        config PKG_CHERRYUSB_DEVICE_GS_USB
-            bool
-            prompt "Enable usb gs_usb device"
-            default n
-
         config PKG_CHERRYUSB_DEVICE_DISPLAY
             bool
             prompt "Enable usb display device"
-            default n
-
-        config PKG_CHERRYUSB_DEVICE_TMC
-            bool
-            prompt "Enable usb tmc device"
             default n
 
         config PKG_CHERRYUSB_DEVICE_CDC_ACM_CHARDEV
@@ -317,6 +295,10 @@ if PKG_USING_CHERRYUSB
                 bool "ehci_aic"
             config PKG_CHERRYUSB_HOST_EHCI_MCX
                 bool "ehci_mcx"
+            config PKG_CHERRYUSB_HOST_EHCI_NUC980
+                bool "ehci_nuc980"
+            config PKG_CHERRYUSB_HOST_EHCI_MA35D0
+                bool "ehci_ma35d0"
             config PKG_CHERRYUSB_HOST_EHCI_CUSTOM
                 bool "ehci_custom"
             config PKG_CHERRYUSB_HOST_DWC2_ST
@@ -351,12 +333,6 @@ if PKG_USING_CHERRYUSB
                 bool "xhci"
             config PKG_CHERRYUSB_HOST_RP2040
                 bool "rp2040"
-            config PKG_CHERRYUSB_HOST_CH32_USBFS
-                bool "ch32_usbfs"
-            config PKG_CHERRYUSB_HOST_CH32_USBHS
-                bool "ch32_usbhs"
-            config PKG_CHERRYUSB_HOST_CH32_USBSS
-                bool "ch32_usbss"
         endchoice
 
         config PKG_CHERRYUSB_HOST_CDC_ACM
@@ -478,22 +454,12 @@ if PKG_USING_CHERRYUSB
         config CONFIG_USBHOST_PSC_PRIO
             int
             prompt "Set hubport change thread priority, 0 is the max priority"
-            default 29
+            default 0
 
         config CONFIG_USBHOST_PSC_STACKSIZE
             int
             prompt "Set hubport change thread stacksize"
             default 4096
-
-        config CONFIG_USBHOST_NET_THREAD_PRIO
-            int
-            prompt "Set host application thread priority, 0 is the max priority"
-            default 20
-
-        config CONFIG_USBHOST_NET_THREAD_STACKSIZE
-            int
-            prompt "Set host application thread stacksize in bytes"
-            default 2048
 
         config CONFIG_USBHOST_REQUEST_BUFFER_LEN
             int

@@ -78,15 +78,15 @@ int UART_DMA_Transmit(UART_ID id, uint8_t *data, uint32_t size)
         if (HAL_UART_Transmit_DMA(Device_List[id].huart, Device_List[id].TX_Middle_BUF, len) != HAL_OK )
         {
             Device_List[id].uart_tx_lost++;
-            // if (Device_List[id].TX_BUF_tail >= len)//尾指针回退
-            // {
-            //     Device_List[id].TX_BUF_tail -= len;
-            // }
-            // else
-            // {
-            //     Device_List[id].TX_BUF_tail =
-            //         TX_BUF_SIZE - (len - Device_List[id].TX_BUF_tail);
-            // }
+            if (Device_List[id].TX_BUF_tail >= len)//尾指针回退
+            {
+                Device_List[id].TX_BUF_tail -= len;
+            }
+            else
+            {
+                Device_List[id].TX_BUF_tail =
+                    TX_BUF_SIZE - (len - Device_List[id].TX_BUF_tail);
+            }
             Device_List[id].TX_DMA_busy = 0;
             buzzer(1000,75);
             return -3;
@@ -139,15 +139,15 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
         taskEXIT_CRITICAL_FROM_ISR(save_status);
         if (HAL_UART_Transmit_DMA(Device_List[id].huart, Device_List[id].TX_Middle_BUF, len) != HAL_OK )
         {
-            // if (Device_List[id].TX_BUF_tail >= len)//尾指针回退
-            // {
-            //     Device_List[id].TX_BUF_tail -= len;
-            // }
-            // else
-            // {
-            //     Device_List[id].TX_BUF_tail =
-            //         TX_BUF_SIZE - (len - Device_List[id].TX_BUF_tail);
-            // }
+            if (Device_List[id].TX_BUF_tail >= len)//尾指针回退
+            {
+                Device_List[id].TX_BUF_tail -= len;
+            }
+            else
+            {
+                Device_List[id].TX_BUF_tail =
+                    TX_BUF_SIZE - (len - Device_List[id].TX_BUF_tail);
+            }
             Device_List[id].TX_DMA_busy = 0;
             buzzer(1000,75);
             Device_List[id].uart_tx_lost += 1;

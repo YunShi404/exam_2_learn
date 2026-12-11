@@ -32,6 +32,18 @@
 #include "imu.h"
 #include "pid.h"
 #include "remote.h"
+#include "bsp_usb_cdc.h"
+#include <stdio.h>
+#include <string.h>
+#include "led.h"
+#include "buzzer.h"
+#include "remote.h"
+#include "attitude.h"
+#include "can.h"
+#include "fdb_def.h"
+#include "flashdb.h"
+#include "W25Q64_Flash.h"
+
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/

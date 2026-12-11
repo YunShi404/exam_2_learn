@@ -22,6 +22,7 @@ USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t g_msc_buf[CONFIG_USBHOST_MAX_MSC_
 
 static struct usbh_msc g_msc_class[CONFIG_USBHOST_MAX_MSC_CLASS];
 static uint32_t g_devinuse = 0;
+static struct usbh_msc_modeswitch_config *g_msc_modeswitch_config = NULL;
 
 static struct usbh_msc *usbh_msc_class_alloc(void)
 {
@@ -50,25 +51,20 @@ static void usbh_msc_class_free(struct usbh_msc *msc_class)
 
 static int usbh_msc_get_maxlun(struct usbh_msc *msc_class, uint8_t *buffer)
 {
-    struct usb_setup_packet setup;
-    int ret;
+    struct usb_setup_packet *setup;
 
     if (!msc_class || !msc_class->hport) {
         return -USB_ERR_INVAL;
     }
+    setup = msc_class->hport->setup;
 
-    setup.bmRequestType = USB_REQUEST_DIR_IN | USB_REQUEST_CLASS | USB_REQUEST_RECIPIENT_INTERFACE;
-    setup.bRequest = MSC_REQUEST_GET_MAX_LUN;
-    setup.wValue = 0;
-    setup.wIndex = msc_class->intf;
-    setup.wLength = 1;
+    setup->bmRequestType = USB_REQUEST_DIR_IN | USB_REQUEST_CLASS | USB_REQUEST_RECIPIENT_INTERFACE;
+    setup->bRequest = MSC_REQUEST_GET_MAX_LUN;
+    setup->wValue = 0;
+    setup->wIndex = msc_class->intf;
+    setup->wLength = 1;
 
-    ret = usbh_control_transfer(msc_class->hport, &setup, buffer);
-    if (ret < 1) {
-        return ret;
-    }
-
-    return ret;
+    return usbh_control_transfer(msc_class->hport, setup, buffer);
 }
 
 static void usbh_msc_cbw_dump(struct CBW *cbw)
@@ -132,38 +128,28 @@ static inline int usbh_msc_bulk_out_transfer(struct usbh_msc *msc_class, uint8_t
 static int usbh_bulk_cbw_csw_xfer(struct usbh_msc *msc_class, struct CBW *cbw, struct CSW *csw, uint8_t *buffer, uint32_t timeout)
 {
     int nbytes;
-    uint32_t expected_tag = cbw->dTag;
+
     usbh_msc_cbw_dump(cbw);
 
     /* Send the CBW */
     nbytes = usbh_msc_bulk_out_transfer(msc_class, (uint8_t *)cbw, USB_SIZEOF_MSC_CBW, timeout);
-    if (nbytes != USB_SIZEOF_MSC_CBW) {
+    if (nbytes < 0) {
         USB_LOG_ERR("cbw transfer error: %d\r\n", nbytes);
-        nbytes = nbytes < 0 ? nbytes : -USB_ERR_IO;
         goto __err_exit;
     }
 
     if (cbw->dDataLength != 0) {
         if (cbw->CB[0] == SCSI_CMD_WRITE10) {
             nbytes = usbh_msc_bulk_out_transfer(msc_class, buffer, cbw->dDataLength, timeout);
-            if (nbytes != cbw->dDataLength) {
-                nbytes = nbytes < 0 ? nbytes : -USB_ERR_IO;
-                goto __err_exit;
-            }
         } else if (cbw->CB[0] == SCSI_CMD_READCAPACITY10) {
             nbytes = usbh_msc_bulk_in_transfer(msc_class, buffer, cbw->dDataLength, timeout);
-            if (nbytes != cbw->dDataLength) {
-                nbytes = nbytes < 0 ? nbytes : -USB_ERR_IO;
-            } else {
+            if (nbytes >= 0) {
                 /* Save the capacity information */
                 msc_class->blocknum = GET_BE32(&buffer[0]) + 1;
                 msc_class->blocksize = GET_BE32(&buffer[4]);
             }
         } else {
             nbytes = usbh_msc_bulk_in_transfer(msc_class, buffer, cbw->dDataLength, timeout);
-            if (nbytes != cbw->dDataLength) {
-                nbytes = nbytes < 0 ? nbytes : -USB_ERR_IO;
-            }
         }
 
         if (nbytes < 0) {
@@ -175,23 +161,23 @@ static int usbh_bulk_cbw_csw_xfer(struct usbh_msc *msc_class, struct CBW *cbw, s
     /* Receive the CSW */
     memset(csw, 0, USB_SIZEOF_MSC_CSW);
     nbytes = usbh_msc_bulk_in_transfer(msc_class, (uint8_t *)csw, USB_SIZEOF_MSC_CSW, timeout);
-    if (nbytes != USB_SIZEOF_MSC_CSW) {
+    if (nbytes < 0) {
         USB_LOG_ERR("csw transfer error: %d\r\n", nbytes);
-        nbytes = nbytes < 0 ? nbytes : -USB_ERR_IO;
         goto __err_exit;
     }
 
     usbh_msc_csw_dump(csw);
 
     /* check csw status */
-    if (csw->dSignature != MSC_CSW_Signature ||
-        csw->dTag != expected_tag ||
-        csw->dDataResidue != 0 ||
-        csw->bStatus != 0) {
+    if (csw->dSignature != MSC_CSW_Signature) {
         USB_LOG_ERR("csw signature error\r\n");
         return -USB_ERR_INVAL;
     }
 
+    if (csw->bStatus != 0) {
+        USB_LOG_ERR("csw bStatus %d\r\n", csw->bStatus);
+        return -USB_ERR_INVAL;
+    }
 __err_exit:
     return nbytes < 0 ? (int)nbytes : 0;
 }
@@ -264,9 +250,22 @@ static inline int usbh_msc_scsi_readcapacity10(struct usbh_msc *msc_class)
     return usbh_bulk_cbw_csw_xfer(msc_class, cbw, (struct CSW *)g_msc_cbw_csw[msc_class->sdchar - 'a'], g_msc_buf[msc_class->sdchar - 'a'], CONFIG_USBHOST_MSC_TIMEOUT);
 }
 
+static inline void usbh_msc_modeswitch(struct usbh_msc *msc_class, const uint8_t *message)
+{
+    struct CBW *cbw;
+
+    /* Construct the CBW */
+    cbw = (struct CBW *)g_msc_cbw_csw[msc_class->sdchar - 'a'];
+
+    memcpy(g_msc_cbw_csw[msc_class->sdchar - 'a'], message, 31);
+
+    usbh_bulk_cbw_csw_xfer(msc_class, cbw, (struct CSW *)g_msc_cbw_csw[msc_class->sdchar - 'a'], NULL, CONFIG_USBHOST_MSC_TIMEOUT);
+}
+
 static int usbh_msc_connect(struct usbh_hubport *hport, uint8_t intf)
 {
     struct usb_endpoint_descriptor *ep_desc;
+    struct usbh_msc_modeswitch_config *config;
     int ret;
 
     struct usbh_msc *msc_class = usbh_msc_class_alloc();
@@ -278,7 +277,7 @@ static int usbh_msc_connect(struct usbh_hubport *hport, uint8_t intf)
     msc_class->hport = hport;
     msc_class->intf = intf;
 
-    usbh_set_intf_data(hport, intf, msc_class);
+    hport->config.intf[intf].priv = msc_class;
 
     ret = usbh_msc_get_maxlun(msc_class, g_msc_buf[msc_class->sdchar - 'a']);
     if (ret < 0) {
@@ -287,7 +286,7 @@ static int usbh_msc_connect(struct usbh_hubport *hport, uint8_t intf)
             g_msc_buf[msc_class->sdchar - 'a'][0] = 0;
             ret = 0;
         } else {
-            goto errout;
+            return ret;
         }
     }
 
@@ -302,15 +301,29 @@ static int usbh_msc_connect(struct usbh_hubport *hport, uint8_t intf)
         }
     }
 
+    if (g_msc_modeswitch_config) {
+        uint8_t num = 0;
+        while (1) {
+            config = &g_msc_modeswitch_config[num];
+            if (config && config->name) {
+                if ((hport->device_desc.idVendor == config->vid) &&
+                    (hport->device_desc.idProduct == config->pid)) {
+                    USB_LOG_INFO("%s usb_modeswitch enable\r\n", config->name);
+                    usbh_msc_modeswitch(msc_class, config->message_content);
+                    return 0;
+                }
+                num++;
+            } else {
+                break;
+            }
+        }
+    }
+
     snprintf(hport->config.intf[intf].devname, CONFIG_USBHOST_DEV_NAMELEN, DEV_FORMAT, msc_class->sdchar);
 
     USB_LOG_INFO("Register MSC Class:%s\r\n", hport->config.intf[intf].devname);
 
     usbh_msc_run(msc_class);
-    return ret;
-errout:
-    usbh_set_intf_data(hport, intf, NULL);
-    usbh_msc_class_free(msc_class);
     return ret;
 }
 
@@ -318,22 +331,26 @@ static int usbh_msc_disconnect(struct usbh_hubport *hport, uint8_t intf)
 {
     int ret = 0;
 
-    struct usbh_msc *msc_class = (struct usbh_msc *)usbh_get_intf_data(hport, intf);
+    struct usbh_msc *msc_class = (struct usbh_msc *)hport->config.intf[intf].priv;
 
-    if (msc_class->bulkin) {
-        usbh_kill_urb(&msc_class->bulkin_urb);
+    if (msc_class) {
+        if (msc_class->bulkin) {
+            usbh_kill_urb(&msc_class->bulkin_urb);
+        }
+
+        if (msc_class->bulkout) {
+            usbh_kill_urb(&msc_class->bulkout_urb);
+        }
+
+        if (hport->config.intf[intf].devname[0] != '\0') {
+            usb_osal_thread_schedule_other();
+            USB_LOG_INFO("Unregister MSC Class:%s\r\n", hport->config.intf[intf].devname);
+            usbh_msc_stop(msc_class);
+        }
+
+        usbh_msc_class_free(msc_class);
     }
 
-    if (msc_class->bulkout) {
-        usbh_kill_urb(&msc_class->bulkout_urb);
-    }
-
-    usb_osal_thread_schedule_other();
-    USB_LOG_INFO("Unregister MSC Class:%s\r\n", hport->config.intf[intf].devname);
-    usbh_msc_stop(msc_class);
-
-    usbh_set_intf_data(hport, intf, NULL);
-    usbh_msc_class_free(msc_class);
     return ret;
 }
 
@@ -366,14 +383,11 @@ int usbh_msc_scsi_init(struct usbh_msc *msc_class)
         return ret;
     }
 
-    if (msc_class->blocksize == 512 ||
-        msc_class->blocksize == 1024 ||
-        msc_class->blocksize == 2048 ||
-        msc_class->blocksize == 4096) {
+    if (msc_class->blocksize > 0) {
         USB_LOG_INFO("Capacity info:\r\n");
         USB_LOG_INFO("Block num:%d,block size:%d\r\n", (unsigned int)msc_class->blocknum, (unsigned int)msc_class->blocksize);
     } else {
-        USB_LOG_ERR("Invalid block size %u\r\n", (unsigned int)msc_class->blocksize);
+        USB_LOG_ERR("Invalid block size\r\n");
         return -USB_ERR_RANGE;
     }
 
@@ -389,12 +403,12 @@ int usbh_msc_scsi_write10(struct usbh_msc *msc_class, uint32_t start_sector, con
     memset(cbw, 0, USB_SIZEOF_MSC_CBW);
     cbw->dSignature = MSC_CBW_Signature;
 
-    cbw->dDataLength = (msc_class->blocksize * (nsectors & 0xffff));
+    cbw->dDataLength = (msc_class->blocksize * nsectors);
     cbw->bCBLength = SCSICMD_WRITE10_SIZEOF;
     cbw->CB[0] = SCSI_CMD_WRITE10;
 
     SET_BE32(&cbw->CB[2], start_sector);
-    SET_BE16(&cbw->CB[7], nsectors & 0xffff);
+    SET_BE16(&cbw->CB[7], nsectors);
 
     return usbh_bulk_cbw_csw_xfer(msc_class, cbw, (struct CSW *)g_msc_cbw_csw[msc_class->sdchar - 'a'], (uint8_t *)buffer, CONFIG_USBHOST_MSC_TIMEOUT);
 }
@@ -408,22 +422,24 @@ int usbh_msc_scsi_read10(struct usbh_msc *msc_class, uint32_t start_sector, cons
     memset(cbw, 0, USB_SIZEOF_MSC_CBW);
     cbw->dSignature = MSC_CBW_Signature;
 
-    cbw->dDataLength = (msc_class->blocksize * (nsectors & 0xffff));
+    cbw->dDataLength = (msc_class->blocksize * nsectors);
     cbw->bmFlags = 0x80;
     cbw->bCBLength = SCSICMD_READ10_SIZEOF;
     cbw->CB[0] = SCSI_CMD_READ10;
 
     SET_BE32(&cbw->CB[2], start_sector);
-    SET_BE16(&cbw->CB[7], nsectors & 0xffff);
+    SET_BE16(&cbw->CB[7], nsectors);
 
     return usbh_bulk_cbw_csw_xfer(msc_class, cbw, (struct CSW *)g_msc_cbw_csw[msc_class->sdchar - 'a'], (uint8_t *)buffer, CONFIG_USBHOST_MSC_TIMEOUT);
 }
 
-void usbh_msc_modeswitch(struct usbh_msc *msc_class, const uint8_t *message)
+void usbh_msc_modeswitch_enable(struct usbh_msc_modeswitch_config *config)
 {
-    memcpy(g_msc_cbw_csw[msc_class->sdchar - 'a'], message, 31);
-
-    usbh_msc_bulk_out_transfer(msc_class, g_msc_cbw_csw[msc_class->sdchar - 'a'], 31, CONFIG_USBHOST_MSC_TIMEOUT);
+    if (config) {
+        g_msc_modeswitch_config = config;
+    } else {
+        g_msc_modeswitch_config = NULL;
+    }
 }
 
 __WEAK void usbh_msc_run(struct usbh_msc *msc_class)

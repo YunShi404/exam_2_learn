@@ -145,20 +145,6 @@ usbh_find_class_instance
 - **devname**  class 名称
 - **return**  class 结构体句柄
 
-usbh_control_transfer
-""""""""""""""""""""""""""""""""""""
-
-``usbh_control_transfer`` 用来发送控制传输请求。
-
-.. code-block:: C
-
-    int usbh_control_transfer(struct usbh_hubport *hport, struct usb_setup_packet *setup, void *buffer);
-
-- **hport**  hubport 结构体句柄
-- **setup**  控制传输请求结构体指针
-- **buffer**  数据缓冲区指针
-- **return**  实际传输的数据长度或者错误码，不包含 setup 长度
-
 lsusb
 """"""""""""""""""""""""""""""""""""
 
@@ -187,7 +173,7 @@ usbh_serial_open
 usbh_serial_close
 """"""""""""""""""""""""""""""""""""
 
-``usbh_serial_close`` 关闭串口设备。open 以后退出必须调用该 API，否则会导致 USB 断开时，枚举线程阻塞等待 close，无法释放资源。
+``usbh_serial_close`` 关闭串口设备。
 
 .. code-block:: C
 
@@ -228,7 +214,7 @@ usbh_serial_write
 usbh_serial_read
 """"""""""""""""""""""""""""""""""""
 
-``usbh_serial_read`` 从串口读数据。  **如果没有设置波特率，不允许使用该 API，设置波特率后，内部会开启 rx 接收并将数据写入 ringbuf**。
+``usbh_serial_read`` 从串口读数据。 **如果没有设置波特率，不允许使用该 API，设置波特率后，内部会开启 rx 接收并将数据写入 ringbuf **。
 
 .. code-block:: C
 

@@ -8,7 +8,7 @@ This OHCI is a companion controller of EHCI. But you can use OHCI only without C
 
 ### AllwinnerTech
 
-- Except F1Cxxx, F2Cxxx (musb + EHCI+ OHCI)
+- F133(EHCI + OHCI)
 
 ### Nuvoton
 
@@ -16,7 +16,7 @@ This OHCI is a companion controller of EHCI. But you can use OHCI only without C
 
 ### Artinchip
 
-- ALL series (aic + EHCI + OHCI)
+- d13x, d21x(EHCI + OHCI)
 
 ### NXP
 

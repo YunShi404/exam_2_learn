@@ -142,7 +142,7 @@ unsigned long usb_hc_get_register_base(uint32_t id);
 #define CONFIG_USBHOST_DEV_NAMELEN 16
 
 #ifndef CONFIG_USBHOST_PSC_PRIO
-#define CONFIG_USBHOST_PSC_PRIO 29
+#define CONFIG_USBHOST_PSC_PRIO 0
 #endif
 #ifndef CONFIG_USBHOST_PSC_STACKSIZE
 #define CONFIG_USBHOST_PSC_STACKSIZE 8192
@@ -172,7 +172,7 @@ unsigned long usb_hc_get_register_base(uint32_t id);
 #define CONFIG_INPUT_MOUSE_WHEEL
 #endif
 
-/* This parameter affects usb performance, and depends on (TCP_WND)tcp eceive windows size,
+/* This parameter affects usb_cherryUSB performance, and depends on (TCP_WND)tcp eceive windows size,
  * you can change to 2K ~ 16K and must be larger than TCP RX windows size in order to avoid being overflow.
  */
 #ifndef CONFIG_USBHOST_RNDIS_ETH_MAX_RX_SIZE
@@ -184,7 +184,7 @@ unsigned long usb_hc_get_register_base(uint32_t id);
 #define CONFIG_USBHOST_RNDIS_ETH_MAX_TX_SIZE (2048)
 #endif
 
-/* This parameter affects usb performance, and depends on (TCP_WND)tcp eceive windows size,
+/* This parameter affects usb_cherryUSB performance, and depends on (TCP_WND)tcp eceive windows size,
  * you can change to 2K ~ 16K and must be larger than TCP RX windows size in order to avoid being overflow.
  */
 #ifndef CONFIG_USBHOST_CDC_NCM_ETH_MAX_RX_SIZE
@@ -195,7 +195,7 @@ unsigned long usb_hc_get_register_base(uint32_t id);
 #define CONFIG_USBHOST_CDC_NCM_ETH_MAX_TX_SIZE (2048)
 #endif
 
-/* This parameter affects usb performance, and depends on (TCP_WND)tcp eceive windows size,
+/* This parameter affects usb_cherryUSB performance, and depends on (TCP_WND)tcp eceive windows size,
  * you can change to 2K ~ 16K and must be larger than TCP RX windows size in order to avoid being overflow.
  */
 #ifndef CONFIG_USBHOST_ASIX_ETH_MAX_RX_SIZE
@@ -206,7 +206,7 @@ unsigned long usb_hc_get_register_base(uint32_t id);
 #define CONFIG_USBHOST_ASIX_ETH_MAX_TX_SIZE (2048)
 #endif
 
-/* This parameter affects usb performance, and depends on (TCP_WND)tcp eceive windows size,
+/* This parameter affects usb_cherryUSB performance, and depends on (TCP_WND)tcp eceive windows size,
  * you can change to 2K ~ 16K and must be larger than TCP RX windows size in order to avoid being overflow.
  */
 #ifndef CONFIG_USBHOST_RTL8152_ETH_MAX_RX_SIZE
@@ -283,7 +283,7 @@ unsigned long usb_hc_get_register_base(uint32_t id);
 #define CONFIG_USB_XHCI_HCCR_OFFSET (0x0)
 
 #ifndef CONFIG_USB_XHCI_ENABLE_SOFT_ISR
-#define CONFIG_USB_XHCI_ENABLE_SOFT_ISR 0
+#define CONFIG_USB_XHCI_ENABLE_SOFT_ISR   0
 #endif
 
 #endif

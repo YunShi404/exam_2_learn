@@ -1,11 +1,11 @@
 /*
- * Copyright : (C) 2024 Phytium Information Technology, Inc.
+ * Copyright : (C) 2024 Phytium Information Technology, Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * Modify History:
- *  Ver   Who        Date         Changes
- * -----  ------     --------    --------------------------------------
+ * Modify History:
+ *  Ver   Who        Date         Changes
+ * ----- ------     --------    --------------------------------------
  * 1.0   zhugengyu  2024/6/26 first commit
  */
 
@@ -19,27 +19,72 @@
 #include "fcpu_info.h"
 #include "fdebug.h"
 #include "fcache.h"
+#include "fmemory_pool.h"
 
 #include "usbh_core.h"
 
-/************************** Function Declarations ***************************/
-extern void USBH_IRQHandler(uint8_t busid);
-extern void usb_sys_mem_init(void);
-extern void usb_sys_mem_deinit(void);
-extern void usb_sys_mem_inc_ref(void);
-extern u32 usb_sys_mem_dec_ref(void);
-extern u8 usb_otg_is_active(void);
+/************************** Constant Definitions *****************************/
+#define USB_MEMP_TOTAL_SIZE     SZ_1M
+
+/**************************** Type Definitions *******************************/
+void USBH_IRQHandler(uint8_t busid);
 
 /************************** Variable Definitions *****************************/
+static FMemp memp;
+static u8 memp_buf[USB_MEMP_TOTAL_SIZE] __attribute__((aligned(8))) = {0};
+static u32 memp_ref_cnt = 0;
 static const u32 irq_nums[] = {
     FUSB2_0_VHUB_IRQ_NUM, FUSB2_1_IRQ_NUM, FUSB2_2_IRQ_NUM
 };
 
-/************************** Function Implementations *************************/
+void usb_sys_mem_init(void)
+{
+    if (FT_COMPONENT_IS_READY != memp.is_ready)
+    {
+        USB_ASSERT(FT_SUCCESS == FMempInit(&memp, &memp_buf[0], &memp_buf[0] + USB_MEMP_TOTAL_SIZE));
+    }
+}
+
+void usb_sys_mem_deinit(void)
+{
+    if (FT_COMPONENT_IS_READY == memp.is_ready)
+    {
+        FMempDeinit(&memp);
+    }
+}
+
+void *usb_sys_malloc_align(size_t align, size_t size)
+{
+    void *result = FMempMallocAlign(&memp, size, align);
+
+    if (result)
+    {
+        memset(result, 0U, size);
+    }
+
+    return result;
+}
+
+void *usb_sys_mem_malloc(size_t size)
+{
+    return usb_sys_malloc_align(sizeof(void *), size);
+}
+
+void usb_sys_mem_free(void *ptr)
+{
+    if (NULL != ptr)
+    {
+        FMempFree(&memp, ptr);
+    }
+}
+
+void usb_assert(const char *filename, int linenum)
+{
+    FAssert(filename, linenum, 0xff);
+}
 
 static void usb_hc_pusb2_interrupt_handler(s32 vector, void *param)
 {
-    (void)param;
     if (vector == FUSB2_0_VHUB_IRQ_NUM) {
         USBH_IRQHandler(FUSB2_ID_VHUB_0);
     } else if (vector == FUSB2_1_IRQ_NUM) {
@@ -82,29 +127,23 @@ static void usb_hc_revoke_pusb2_interrupt(u32 id)
 
 void usb_hc_low_level_init(struct usbh_bus *bus)
 {
-    /* Initialize shared memory pool if not already done */
-    usb_sys_mem_init();
-    usb_sys_mem_inc_ref();
-
-    /* In OTG mode, the OTG interrupt handler is already installed by usb_otg_init.
-     * Skip installing HC-specific handler to avoid conflicts. */
-    if (usb_otg_is_active()) {
-        return;
+    if (memp_ref_cnt == 0) {
+        usb_sys_mem_init(); /* create memory pool before first bus init */
     }
+
+    memp_ref_cnt++; /* one more bus is using the memory pool */
+
     usb_hc_setup_pusb2_interrupt(bus->busid);
 }
 
 void usb_hc_low_level_deinit(struct usbh_bus *bus)
 {
-    /* Release memory pool if last user */
-    if (usb_sys_mem_dec_ref()) {
-        usb_sys_mem_deinit();
+    memp_ref_cnt--; /* one more bus is leaving */
+
+    if (memp_ref_cnt == 0) {
+        usb_sys_mem_deinit(); /* release memory pool after the last bus left */
     }
 
-    /* In OTG mode, do not revoke interrupt - OTG handles it */
-    if (usb_otg_is_active()) {
-        return;
-    }
     usb_hc_revoke_pusb2_interrupt(bus->busid);
 }
 
@@ -117,5 +156,10 @@ unsigned long usb_hc_get_register_base(uint32_t id)
     } else if (id == FUSB2_ID_2) {
         return FUSB2_2_BASE_ADDR;
     }
-    return 0;
+}
+
+extern int vApplicationInIrq(void);
+int xPortIsInsideInterrupt(void)
+{
+    return vApplicationInIrq();
 }

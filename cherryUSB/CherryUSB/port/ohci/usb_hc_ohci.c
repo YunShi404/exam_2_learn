@@ -50,7 +50,6 @@ int ohci_init(struct usbh_bus *bus)
     for (uint8_t index = 0; index < CONFIG_USB_OHCI_ED_NUM; index++) {
         ed = &g_ohci_ed_pool[bus->hcd.hcd_id][index];
         ed->waitsem = usb_osal_sem_create(0);
-        USB_ASSERT(ed->waitsem != NULL);
     }
 
     USB_LOG_INFO("OHCI hcrevision:0x%02x\r\n", (unsigned int)OHCI_HCOR->hcrevision);
@@ -145,7 +144,7 @@ int ohci_roothub_control(struct usbh_bus *bus, struct usb_setup_packet *setup, u
     nports = g_ohci_hcd[bus->hcd.hcd_id].n_ports;
 
     port = setup->wIndex;
-    if ((setup->bmRequestType & USB_REQUEST_RECIPIENT_MASK) == USB_REQUEST_RECIPIENT_DEVICE) {
+    if (setup->bmRequestType & USB_REQUEST_RECIPIENT_DEVICE) {
         switch (setup->bRequest) {
             case HUB_REQUEST_CLEAR_FEATURE:
                 switch (setup->wValue) {
@@ -175,7 +174,7 @@ int ohci_roothub_control(struct usbh_bus *bus, struct usb_setup_packet *setup, u
             default:
                 break;
         }
-    } else if ((setup->bmRequestType & USB_REQUEST_RECIPIENT_MASK) == USB_REQUEST_RECIPIENT_OTHER) {
+    } else if (setup->bmRequestType & USB_REQUEST_RECIPIENT_OTHER) {
         switch (setup->bRequest) {
             case HUB_REQUEST_CLEAR_FEATURE:
                 if (!port || port > nports) {
@@ -309,8 +308,15 @@ void OHCI_IRQHandler(uint8_t busid)
 }
 
 #ifndef CONFIG_USB_EHCI_WITH_OHCI
-extern void usb_hc_low_level_init(struct usbh_bus *bus);
-extern void usb_hc_low_level_deinit(struct usbh_bus *bus);
+__WEAK void usb_hc_low_level_init(struct usbh_bus *bus)
+{
+    (void)bus;
+}
+
+__WEAK void usb_hc_low_level_deinit(struct usbh_bus *bus)
+{
+    (void)bus;
+}
 
 int usb_hc_init(struct usbh_bus *bus)
 {

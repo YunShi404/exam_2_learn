@@ -13,24 +13,11 @@
 
 #define DEV_FORMAT "/dev/asix"
 
-#if CONFIG_USBHOST_ASIX_ETH_MAX_RX_SIZE > (16 * 1024)
-#error "CONFIG_USBHOST_ASIX_ETH_MAX_RX_SIZE must be less than 16K"
-#endif
-
-struct asix_notification {
-    uint8_t reserved;
-    uint8_t status;
-    uint8_t link;
-    uint8_t reserved1[5];
-} __PACKED;
-
 static struct usbh_asix g_asix_class;
 
-static void usbh_asix_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV);
-
-static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t g_asix_rx_buffer[USB_ALIGN_UP(CONFIG_USBHOST_ASIX_ETH_MAX_RX_SIZE, CONFIG_USB_ALIGN_SIZE)];
-static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t g_asix_tx_buffer[USB_ALIGN_UP(CONFIG_USBHOST_ASIX_ETH_MAX_TX_SIZE, CONFIG_USB_ALIGN_SIZE)];
-static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t g_asix_intr_buffer[USB_ALIGN_UP(sizeof(struct asix_notification), CONFIG_USB_ALIGN_SIZE)];
+static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t g_asix_rx_buffer[USB_ALIGN_UP(CONFIG_USBHOST_ASIX_ETH_MAX_TX_SIZE, CONFIG_USB_ALIGN_SIZE)];
+static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t g_asix_tx_buffer[USB_ALIGN_UP(CONFIG_USBHOST_ASIX_ETH_MAX_RX_SIZE, CONFIG_USB_ALIGN_SIZE)];
+static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t g_asix_inttx_buffer[USB_ALIGN_UP(16, CONFIG_USB_ALIGN_SIZE)];
 
 static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t g_asix_buf[USB_ALIGN_UP(32, CONFIG_USB_ALIGN_SIZE)];
 
@@ -69,24 +56,25 @@ static int usbh_asix_read_cmd(struct usbh_asix *asix_class,
                               void *data,
                               uint16_t size)
 {
-    struct usb_setup_packet setup;
+    struct usb_setup_packet *setup;
     int ret;
 
     if (!asix_class || !asix_class->hport) {
         return -USB_ERR_INVAL;
     }
+    setup = asix_class->hport->setup;
 
-    setup.bmRequestType = USB_REQUEST_DIR_IN | USB_REQUEST_VENDOR | USB_REQUEST_RECIPIENT_DEVICE;
-    setup.bRequest = cmd;
-    setup.wValue = value;
-    setup.wIndex = index;
-    setup.wLength = size;
+    setup->bmRequestType = USB_REQUEST_DIR_IN | USB_REQUEST_VENDOR | USB_REQUEST_RECIPIENT_DEVICE;
+    setup->bRequest = cmd;
+    setup->wValue = value;
+    setup->wIndex = index;
+    setup->wLength = size;
 
-    ret = usbh_control_transfer(asix_class->hport, &setup, g_asix_buf);
-    if (ret < size) {
+    ret = usbh_control_transfer(asix_class->hport, setup, g_asix_buf);
+    if (ret < 8) {
         return ret;
     }
-    memcpy(data, g_asix_buf, size);
+    memcpy(data, g_asix_buf, MIN(ret - 8, size));
 
     return ret;
 }
@@ -98,23 +86,24 @@ static int usbh_asix_write_cmd(struct usbh_asix *asix_class,
                                void *data,
                                uint16_t size)
 {
-    struct usb_setup_packet setup;
+    struct usb_setup_packet *setup;
 
     if (!asix_class || !asix_class->hport) {
         return -USB_ERR_INVAL;
     }
+    setup = asix_class->hport->setup;
 
-    setup.bmRequestType = USB_REQUEST_DIR_OUT | USB_REQUEST_VENDOR | USB_REQUEST_RECIPIENT_DEVICE;
-    setup.bRequest = cmd;
-    setup.wValue = value;
-    setup.wIndex = index;
-    setup.wLength = size;
+    setup->bmRequestType = USB_REQUEST_DIR_OUT | USB_REQUEST_VENDOR | USB_REQUEST_RECIPIENT_DEVICE;
+    setup->bRequest = cmd;
+    setup->wValue = value;
+    setup->wIndex = index;
+    setup->wLength = size;
 
     if (data && size) {
         memcpy(g_asix_buf, data, size);
-        return usbh_control_transfer(asix_class->hport, &setup, g_asix_buf);
+        return usbh_control_transfer(asix_class->hport, setup, g_asix_buf);
     } else {
-        return usbh_control_transfer(asix_class->hport, &setup, NULL);
+        return usbh_control_transfer(asix_class->hport, setup, NULL);
     }
 }
 
@@ -522,42 +511,6 @@ static void usbh_ax88772_mac_link_up(struct usbh_asix *asix_class, int speed, in
     usbh_asix_write_medium_mode(asix_class, m);
 }
 
-static void usbh_asix_rx_complete(void *arg, int nbytes)
-{
-    struct usbh_asix *asix_class = (struct usbh_asix *)arg;
-
-    (void)nbytes;
-    usb_osal_sem_give(asix_class->rx_sem);
-}
-
-static void usbh_asix_intr_complete(void *arg, int nbytes)
-{
-    struct usbh_asix *asix_class = (struct usbh_asix *)arg;
-    struct asix_notification *notification = (struct asix_notification *)g_asix_intr_buffer;
-
-    if (nbytes < 0) {
-        USB_LOG_ERR("int transfer error: %d\r\n", nbytes);
-        return;
-    }
-
-    if (nbytes >= (int)sizeof(struct asix_notification) && notification->status == 0) {
-        if (notification->link & 0x01) {
-            if (asix_class->link_state == USBH_ASIX_LINK_STATE_DOWN) {
-                asix_class->link_state = USBH_ASIX_LINK_STATE_PENDING_UP;
-                usb_osal_sem_give(asix_class->link_sem);
-            }
-        } else if (asix_class->link_state == USBH_ASIX_LINK_STATE_UP) {
-            asix_class->link_state = USBH_ASIX_LINK_STATE_PENDING_DOWN;
-            usb_osal_sem_give(asix_class->rx_sem);
-            usb_osal_sem_give(asix_class->link_sem);
-        }
-    }
-
-    usbh_int_urb_fill(&asix_class->intin_urb, asix_class->hport, asix_class->intin,
-                      g_asix_intr_buffer, sizeof(struct asix_notification), 0, usbh_asix_intr_complete, asix_class);
-    usbh_submit_urb(&asix_class->intin_urb);
-}
-
 static int usbh_asix_connect(struct usbh_hubport *hport, uint8_t intf)
 {
     struct usb_endpoint_descriptor *ep_desc;
@@ -570,7 +523,7 @@ static int usbh_asix_connect(struct usbh_hubport *hport, uint8_t intf)
     asix_class->hport = hport;
     asix_class->intf = intf;
 
-    usbh_set_intf_data(hport, intf, asix_class);
+    hport->config.intf[intf].priv = asix_class;
 
     if ((hport->device_desc.idVendor == 0x0b95) && (hport->device_desc.idProduct == 0x772b)) {
         asix_class->name = "ASIX AX88772B";
@@ -584,11 +537,11 @@ static int usbh_asix_connect(struct usbh_hubport *hport, uint8_t intf)
         ret = usbh_asix_read_cmd(asix_class, AX_CMD_READ_EEPROM,
                                  0x04 + i, 0, &asix_class->mac[i * 2], 2);
         if (ret < 0) {
-            goto errout;
+            return ret;
         }
     }
 
-    USB_LOG_INFO("MAC address %02x:%02x:%02x:%02x:%02x:%02x\r\n",
+    USB_LOG_INFO("asix MAC address %02x:%02x:%02x:%02x:%02x:%02x\r\n",
                  asix_class->mac[0],
                  asix_class->mac[1],
                  asix_class->mac[2],
@@ -599,7 +552,7 @@ static int usbh_asix_connect(struct usbh_hubport *hport, uint8_t intf)
     ret = usbh_asix_read_phy_addr(asix_class, true);
     if (ret < 0) {
         USB_LOG_ERR("Failed to read phy addr: %d\r\n", ret);
-        goto errout;
+        return ret;
     }
     asix_class->phy_addr = ret;
     asix_class->embd_phy = ((ret & 0x1f) == AX_EMBD_PHY_ADDR);
@@ -607,7 +560,7 @@ static int usbh_asix_connect(struct usbh_hubport *hport, uint8_t intf)
     ret = usbh_asix_read_cmd(asix_class, AX_CMD_STATMNGSTS_REG, 0, 0, &asix_class->chipcode, 1);
     if (ret < 0) {
         USB_LOG_ERR("Failed to read STATMNGSTS_REG: %d\r\n", ret);
-        goto errout;
+        return ret;
     }
 
     asix_class->chipcode &= AX_CHIPCODE_MASK;
@@ -625,8 +578,7 @@ static int usbh_asix_connect(struct usbh_hubport *hport, uint8_t intf)
             if (ep_desc->bEndpointAddress & 0x80) {
                 USBH_EP_INIT(asix_class->intin, ep_desc);
             } else {
-                ret = -USB_ERR_NOTSUPP;
-                goto errout;
+                return -USB_ERR_NOTSUPP;
             }
         } else {
             if (ep_desc->bEndpointAddress & 0x80) {
@@ -662,40 +614,7 @@ static int usbh_asix_connect(struct usbh_hubport *hport, uint8_t intf)
     strncpy(hport->config.intf[intf].devname, DEV_FORMAT, CONFIG_USBHOST_DEV_NAMELEN);
 
     USB_LOG_INFO("Register ASIX Class:%s\r\n", hport->config.intf[intf].devname);
-
-    asix_class->link_sem = usb_osal_sem_create(0);
-    if (asix_class->link_sem == NULL) {
-        ret = -USB_ERR_NOMEM;
-        goto errout;
-    }
-
-    asix_class->rx_sem = usb_osal_sem_create(0);
-    if (asix_class->rx_sem == NULL) {
-        ret = -USB_ERR_NOMEM;
-        goto errout;
-    }
-
-    asix_class->thread = usb_osal_thread_create("usbh_asix", CONFIG_USBHOST_NET_THREAD_STACKSIZE,
-                                                CONFIG_USBHOST_NET_THREAD_PRIO, usbh_asix_thread, NULL);
-    if (asix_class->thread == NULL) {
-        ret = -USB_ERR_NOMEM;
-        goto errout;
-    }
-
     usbh_asix_run(asix_class);
-    usbh_int_urb_fill(&asix_class->intin_urb, asix_class->hport, asix_class->intin,
-                      g_asix_intr_buffer, sizeof(struct asix_notification), 0, usbh_asix_intr_complete, asix_class);
-    usbh_submit_urb(&asix_class->intin_urb);
-    return 0;
-errout:
-    if (asix_class->rx_sem) {
-        usb_osal_sem_delete(asix_class->rx_sem);
-    }
-    if (asix_class->link_sem) {
-        usb_osal_sem_delete(asix_class->link_sem);
-    }
-    usbh_set_intf_data(hport, intf, NULL);
-    memset(asix_class, 0, sizeof(struct usbh_asix));
     return ret;
 }
 
@@ -703,113 +622,143 @@ static int usbh_asix_disconnect(struct usbh_hubport *hport, uint8_t intf)
 {
     int ret = 0;
 
-    struct usbh_asix *asix_class = (struct usbh_asix *)usbh_get_intf_data(hport, intf);
+    struct usbh_asix *asix_class = (struct usbh_asix *)hport->config.intf[intf].priv;
 
-    asix_class->link_state = USBH_ASIX_LINK_STATE_DOWN;
+    if (asix_class) {
+        if (asix_class->bulkin) {
+            usbh_kill_urb(&asix_class->bulkin_urb);
+        }
 
-    usbh_kill_urb(&asix_class->intin_urb);
-    usbh_kill_urb(&asix_class->bulkin_urb);
-    usbh_kill_urb(&asix_class->bulkout_urb);
+        if (asix_class->bulkout) {
+            usbh_kill_urb(&asix_class->bulkout_urb);
+        }
 
-    usb_osal_thread_schedule_other();
+        if (asix_class->intin) {
+            usbh_kill_urb(&asix_class->intin_urb);
+        }
 
-    usb_osal_thread_delete(asix_class->thread);
-    usb_osal_sem_delete(asix_class->rx_sem);
-    usb_osal_sem_delete(asix_class->link_sem);
-    USB_LOG_INFO("Unregister ASIX Class:%s\r\n", hport->config.intf[intf].devname);
-    usbh_asix_stop(asix_class);
+        if (hport->config.intf[intf].devname[0] != '\0') {
+            usb_osal_thread_schedule_other();
+            USB_LOG_INFO("Unregister ASIX Class:%s\r\n", hport->config.intf[intf].devname);
+            usbh_asix_stop(asix_class);
+        }
 
-    usbh_set_intf_data(hport, intf, NULL);
-    memset(asix_class, 0, sizeof(struct usbh_asix));
+        memset(asix_class, 0, sizeof(struct usbh_asix));
+    }
+
     return ret;
 }
 
-static void usbh_asix_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV)
+int usbh_asix_get_connect_status(struct usbh_asix *asix_class)
 {
-    struct usbh_asix *asix_class = &g_asix_class;
-    uint32_t actual_length;
+    int ret;
+
+    usbh_int_urb_fill(&asix_class->intin_urb, asix_class->hport, asix_class->intin, g_asix_inttx_buffer, 8, USB_OSAL_WAITING_FOREVER, NULL, NULL);
+    ret = usbh_submit_urb(&asix_class->intin_urb);
+    if (ret < 0) {
+        return ret;
+    }
+
+    if (g_asix_inttx_buffer[1] == 0x00) {
+        if (g_asix_inttx_buffer[2] & 0x01) {
+            asix_class->connect_status = true;
+            usbh_ax88772_mac_link_up(asix_class, SPEED_100, 1, 1, 1);
+            usbh_asix_set_multicast(asix_class);
+        } else {
+            asix_class->connect_status = false;
+            usbh_ax88772_mac_link_down(asix_class);
+        }
+    }
+    return 0;
+}
+
+void usbh_asix_rx_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV)
+{
+    uint32_t g_asix_rx_length;
     int ret;
     uint16_t len;
     uint16_t len_crc;
     uint32_t data_offset;
+#if CONFIG_USBHOST_ASIX_ETH_MAX_RX_SIZE <= (16 * 1024)
+    uint32_t transfer_size = CONFIG_USBHOST_ASIX_ETH_MAX_RX_SIZE;
+#else
+    uint32_t transfer_size = (16 * 1024);
+#endif
 
     (void)CONFIG_USB_OSAL_THREAD_GET_ARGV;
+    USB_LOG_INFO("Create asix rx thread\r\n");
+    // clang-format off
+find_class:
+    // clang-format on
+    g_asix_class.connect_status = false;
+    if (usbh_find_class_instance("/dev/asix") == NULL) {
+        goto delete;
+    }
 
-    USB_LOG_INFO("Link Down\r\n");
+    while (g_asix_class.connect_status == false) {
+        ret = usbh_asix_get_connect_status(&g_asix_class);
+        if (ret < 0) {
+            usb_osal_msleep(100);
+            goto find_class;
+        }
+        usb_osal_msleep(128);
+    }
+
+    g_asix_rx_length = 0;
     while (1) {
-        usb_osal_sem_take(asix_class->link_sem, USB_OSAL_WAITING_FOREVER);
-        if (asix_class->link_state == USBH_ASIX_LINK_STATE_PENDING_UP) {
-            asix_class->link_state = USBH_ASIX_LINK_STATE_UP;
+        usbh_bulk_urb_fill(&g_asix_class.bulkin_urb, g_asix_class.hport, g_asix_class.bulkin, &g_asix_rx_buffer[g_asix_rx_length], transfer_size, USB_OSAL_WAITING_FOREVER, NULL, NULL);
+        ret = usbh_submit_urb(&g_asix_class.bulkin_urb);
+        if (ret < 0) {
+            goto find_class;
+        }
 
-            usb_osal_sem_reset(asix_class->rx_sem);
-            usbh_ax88772_mac_link_up(asix_class, SPEED_100, 1, 1, 1);
-            usbh_asix_set_multicast(asix_class);
-            usbh_asix_link_up(true);
-            USB_LOG_INFO("Link Up\r\n");
+        g_asix_rx_length += g_asix_class.bulkin_urb.actual_length;
 
-            while (asix_class->link_state == USBH_ASIX_LINK_STATE_UP) {
-                usbh_bulk_urb_fill(&asix_class->bulkin_urb, asix_class->hport, asix_class->bulkin,
-                                   g_asix_rx_buffer, CONFIG_USBHOST_ASIX_ETH_MAX_RX_SIZE, 0, usbh_asix_rx_complete, asix_class);
-                ret = usbh_submit_urb(&asix_class->bulkin_urb);
-                if (ret < 0) {
-                    break;
-                }
+        /* A transfer is complete because last packet is a short packet.
+         * Short packet is not zero, match g_asix_rx_length % USB_GET_MAXPACKETSIZE(g_asix_class.bulkin->wMaxPacketSize).
+         * Short packet is zero, check if g_asix_class.bulkin_urb.actual_length < transfer_size, for example transfer is complete with size is 1024 < 2048.
+        */
+        if (g_asix_rx_length % USB_GET_MAXPACKETSIZE(g_asix_class.bulkin->wMaxPacketSize) ||
+            (g_asix_class.bulkin_urb.actual_length < transfer_size)) {
+            USB_LOG_DBG("rxlen:%d\r\n", g_asix_rx_length);
 
-                usb_osal_sem_take(asix_class->rx_sem, USB_OSAL_WAITING_FOREVER);
-                if (asix_class->link_state != USBH_ASIX_LINK_STATE_UP) {
-                    break;
-                }
+            data_offset = 0;
+            while (g_asix_rx_length > 0) {
+                len = ((uint16_t)g_asix_rx_buffer[data_offset + 0] | ((uint16_t)(g_asix_rx_buffer[data_offset + 1]) << 8)) & 0x7ff;
+                len_crc = g_asix_rx_buffer[data_offset + 2] | ((uint16_t)(g_asix_rx_buffer[data_offset + 3]) << 8);
 
-                if (asix_class->bulkin_urb.errorcode < 0) {
-                    break;
-                }
-
-                actual_length = asix_class->bulkin_urb.actual_length;
-                if (actual_length == 0) {
+                if (len != (~len_crc & 0x7ff)) {
+                    USB_LOG_ERR("rx header error\r\n");
+                    g_asix_rx_length = 0;
                     continue;
                 }
 
-                if (actual_length < CONFIG_USBHOST_ASIX_ETH_MAX_RX_SIZE) {
-                    USB_LOG_DBG("rxlen:%d\r\n", actual_length);
+                uint8_t *buf = (uint8_t *)&g_asix_rx_buffer[data_offset + 4];
+                usbh_asix_eth_input(buf, len);
+                g_asix_rx_length -= (len + 4);
+                data_offset += (len + 4);
 
-                    data_offset = 0;
-                    while (actual_length > 0) {
-                        if (actual_length < 4) {
-                            break;
-                        }
-                        len = ((uint16_t)g_asix_rx_buffer[data_offset + 0] | ((uint16_t)(g_asix_rx_buffer[data_offset + 1]) << 8)) & 0x7ff;
-                        len_crc = g_asix_rx_buffer[data_offset + 2] | ((uint16_t)(g_asix_rx_buffer[data_offset + 3]) << 8);
-
-                        if (len != (~len_crc & 0x7ff) || len == 0 || (len > actual_length - 4)) {
-                            USB_LOG_ERR("rx header error\r\n");
-                            actual_length = 0;
-                            continue;
-                        }
-
-                        uint8_t *buf = (uint8_t *)&g_asix_rx_buffer[data_offset + 4];
-                        usbh_asix_eth_input(buf, len);
-                        actual_length -= (len + 4);
-                        data_offset += (len + 4);
-
-                        if ((len & 1) && actual_length > 0) {
-                            actual_length--;
-                            data_offset++;
-                        }
-                    }
-                } else {
-                    USB_LOG_ERR("rx packet overflow\r\n");
+                if (g_asix_rx_length < 4) {
+                    g_asix_rx_length = 0;
                 }
             }
-        } else if (asix_class->link_state == USBH_ASIX_LINK_STATE_PENDING_DOWN) {
-            asix_class->link_state = USBH_ASIX_LINK_STATE_DOWN;
-            usbh_asix_link_up(false);
-
-            usbh_kill_urb(&asix_class->bulkin_urb);
-            usbh_kill_urb(&asix_class->bulkout_urb);
-            usbh_ax88772_mac_link_down(asix_class);
-            USB_LOG_INFO("Link Down\r\n");
+        } else {
+#if CONFIG_USBHOST_ASIX_ETH_MAX_RX_SIZE <= (16 * 1024)
+            if (g_asix_rx_length == CONFIG_USBHOST_ASIX_ETH_MAX_RX_SIZE) {
+#else
+            if ((g_asix_rx_length + (16 * 1024)) > CONFIG_USBHOST_ASIX_ETH_MAX_RX_SIZE) {
+#endif
+                USB_LOG_ERR("Rx packet is overflow, please reduce tcp window size or increase CONFIG_USBHOST_ASIX_ETH_MAX_RX_SIZE\r\n");
+                while (1) {
+                }
+            }
         }
     }
+    // clang-format off
+delete:
+    USB_LOG_INFO("Delete asix rx thread\r\n");
+    usb_osal_thread_delete(NULL);
+    // clang-format on
 }
 
 uint8_t *usbh_asix_get_eth_txbuf(void)
@@ -821,12 +770,8 @@ int usbh_asix_eth_output(uint32_t buflen)
 {
     uint16_t actual_len;
 
-    if (g_asix_class.link_state != USBH_ASIX_LINK_STATE_UP) {
+    if (g_asix_class.connect_status == false) {
         return -USB_ERR_NOTCONN;
-    }
-
-    if (buflen > (sizeof(g_asix_tx_buffer) - 8)) {
-        return -USB_ERR_NOMEM;
     }
 
     g_asix_tx_buffer[0] = buflen & 0xff;
@@ -834,12 +779,12 @@ int usbh_asix_eth_output(uint32_t buflen)
     g_asix_tx_buffer[2] = ~g_asix_tx_buffer[0];
     g_asix_tx_buffer[3] = ~g_asix_tx_buffer[1];
 
-    if (((buflen + 4U) % USB_GET_MAXPACKETSIZE(g_asix_class.bulkout->wMaxPacketSize)) == 0U) {
+    if (!(buflen + 4) % USB_GET_MAXPACKETSIZE(g_asix_class.bulkout->wMaxPacketSize)) {
         USB_LOG_DBG("txlen:%d\r\n", buflen + 8);
-        g_asix_tx_buffer[buflen + 4] = 0x00;
-        g_asix_tx_buffer[buflen + 5] = 0x00;
-        g_asix_tx_buffer[buflen + 6] = 0xff;
-        g_asix_tx_buffer[buflen + 7] = 0xff;
+        g_asix_tx_buffer[buflen + 4 + 0] = 0x00;
+        g_asix_tx_buffer[buflen + 4 + 1] = 0x00;
+        g_asix_tx_buffer[buflen + 4 + 2] = 0xff;
+        g_asix_tx_buffer[buflen + 4 + 3] = 0xff;
         actual_len = buflen + 8;
     } else {
         USB_LOG_DBG("txlen:%d\r\n", buflen + 4);

@@ -37,7 +37,7 @@ static void usb_host_mode_init(USB_Type *ptr)
     ptr->PORTSC1 &= ~USB_PORTSC1_PTW_MASK;
 
 #ifdef CONFIG_USB_HOST_FORCE_FULL_SPEED
-    /* Set usb forced to full speed mode */
+    /* Set usb_cherryUSB forced to full speed mode */
     ptr->PORTSC1 |= USB_PORTSC1_PFSC_MASK;
 #endif
 

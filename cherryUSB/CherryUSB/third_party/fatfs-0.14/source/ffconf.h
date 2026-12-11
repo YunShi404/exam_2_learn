@@ -180,7 +180,7 @@
 /  compared in case-insensitive. If FF_STR_VOLUME_ID >= 1 and FF_VOLUME_STRS is
 /  not defined, a user defined volume string table needs to be defined as:
 /
-/  const char* VolumeStr[FF_VOLUMES] = {"ram","flash","sd","usb",...
+/  const char* VolumeStr[FF_VOLUMES] = {"ram","flash","sd","usb_cherryUSB",...
 */
 
 

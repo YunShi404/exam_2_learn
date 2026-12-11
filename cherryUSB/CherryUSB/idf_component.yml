@@ -1,9 +1,9 @@
 version: "1.6.1"
 description: CherryUSB is a tiny and portable USB Stack (device & host) for embedded system with USB IP
 tags:
-  - usb
-  - usb-device
-  - usb-host
+  - usb_cherryUSB
+  - usb_cherryUSB-device
+  - usb_cherryUSB-host
   - cdc_acm
   - cdc_ecm
   - cdc_ncm
@@ -23,5 +23,3 @@ targets:
   - esp32s2
   - esp32s3
   - esp32p4
-  - esp32s31
-  - esp32h4

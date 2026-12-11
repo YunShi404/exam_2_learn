@@ -42,11 +42,7 @@ add_executable(${CMAKE_PROJECT_NAME}
         component/remote/remote.c
         component/PID/pid.c
         component/attitude/attitude.c
-        bsp/usb/usb_cdc.c
-        bsp/usb/usb_config.h
-        bsp/usb/usb_cdc.h
         bsp/W25Q64_Flash/W25Q64_Flash.c
-        bsp/W25Q64_Flash/W25Q64_Flash.h
         FlashDB/src/fdb.c
         FlashDB/src/fdb_kvdb.c
         FlashDB/src/fdb_utils.c
@@ -54,6 +50,14 @@ add_executable(${CMAKE_PROJECT_NAME}
         FlashDB/port/fal/src/fal_flash.c
         FlashDB/port/fal/src/fal_partition.c
         FlashDB/user/fal_flash_w25q64_port.c
+
+        cherryUSB/CherryUSB/core/usbd_core.c
+        cherryUSB/CherryUSB/class/cdc/usbd_cdc_acm.c
+        cherryUSB/CherryUSB/port/dwc2/usb_dc_dwc2.c
+        cherryUSB/CherryUSB/port/dwc2/usb_glue_st.c
+
+        bsp/usb_cherryUSB/bsp_usb_cdc.c
+
 )
 
 # Add STM32CubeMX generated sources
@@ -67,11 +71,7 @@ set_source_files_properties(
         COMPILE_DEFINITIONS "OTG_HS_IRQHandler=HAL_OTG_HS_IRQHandler_Unused"
 )
 
-set(CONFIG_CHERRYUSB_DEVICE 1)
-set(CONFIG_CHERRYUSB_DEVICE_CDC_ACM 1)
-set(CONFIG_CHERRYUSB_DEVICE_DWC2_ST 1)
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/cherryUSB/CherryUSB/cherryusb.cmake)
 
 # Project headers must win over same-named headers from third-party libraries.
 # Core/Inc and CherryUSB/common both contain usb_otg.h. Without BEFORE, the
@@ -88,7 +88,7 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
-        ${cherryusb_srcs}
+
 )
 
 # Add include paths
@@ -103,13 +103,19 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         component/remote
         component/PID
         component/attitude
-        cherryUSB/CherryUSB
-        bsp/usb
-        ${cherryusb_incs}
         FlashDB/inc
         FlashDB/user
         FlashDB/port/fal/inc
         bsp/W25Q64_Flash
+
+        cherryUSB/CherryUSB/common
+        cherryUSB/CherryUSB/core
+        cherryUSB/CherryUSB/class/cdc
+        cherryUSB/CherryUSB/port/dwc2
+
+        cherryUSB/CherryUSB/class/hub
+
+        bsp/usb_cherryUSB
 )
 
 # Add project symbols (macros)

@@ -4,15 +4,15 @@
 
 ### BouffaloLab
 
-- BouffaloLab BL616/BL808 (fotg210 + EHCI)
+- BouffaloLab BL616/BL808 (bouffalolab + EHCI)
 
 ### HPMicro
 
-- HPM all series (chipidea + EHCI)
+- HPM all series (hpmicro + EHCI)
 
 ### AllwinnerTech
 
-- Except F1Cxxx, F2Cxxx (musb + EHCI+ OHCI)
+- F133/T113
 
 ### Nuvoton
 
@@ -20,7 +20,7 @@
 
 ### Artinchip
 
-- ALL series (aic + EHCI + OHCI)
+- d13x, d21x
 
 ### NXP
 

@@ -167,18 +167,10 @@
 #define CONFIG_USBHOST_DEV_NAMELEN 16
 
 #ifndef CONFIG_USBHOST_PSC_PRIO
-#define CONFIG_USBHOST_PSC_PRIO 29
+#define CONFIG_USBHOST_PSC_PRIO 0
 #endif
 #ifndef CONFIG_USBHOST_PSC_STACKSIZE
 #define CONFIG_USBHOST_PSC_STACKSIZE 4096
-#endif
-
-/* Host application thread configuration */
-#ifndef CONFIG_USBHOST_NET_THREAD_PRIO
-#define CONFIG_USBHOST_NET_THREAD_PRIO 20
-#endif
-#ifndef CONFIG_USBHOST_NET_THREAD_STACKSIZE
-#define CONFIG_USBHOST_NET_THREAD_STACKSIZE 2048
 #endif
 
 //#define CONFIG_USBHOST_GET_STRING_DESC
@@ -205,7 +197,7 @@
 #define CONFIG_USBHOST_SERIAL_RX_SIZE 2048
 #endif
 
-/* This parameter affects usb performance, and depends on (TCP_WND)tcp eceive windows size,
+/* This parameter affects usb_cherryUSB performance, and depends on (TCP_WND)tcp eceive windows size,
  * you can change to 2K ~ 16K and must be larger than TCP RX windows size in order to avoid being overflow.
  */
 #ifndef CONFIG_USBHOST_RNDIS_ETH_MAX_RX_SIZE
@@ -217,7 +209,7 @@
 #define CONFIG_USBHOST_RNDIS_ETH_MAX_TX_SIZE (2048)
 #endif
 
-/* This parameter affects usb performance, and depends on (TCP_WND)tcp eceive windows size,
+/* This parameter affects usb_cherryUSB performance, and depends on (TCP_WND)tcp eceive windows size,
  * you can change to 2K ~ 16K and must be larger than TCP RX windows size in order to avoid being overflow.
  */
 #ifndef CONFIG_USBHOST_CDC_NCM_ETH_MAX_RX_SIZE
@@ -228,7 +220,7 @@
 #define CONFIG_USBHOST_CDC_NCM_ETH_MAX_TX_SIZE (2048)
 #endif
 
-/* This parameter affects usb performance, and depends on (TCP_WND)tcp eceive windows size,
+/* This parameter affects usb_cherryUSB performance, and depends on (TCP_WND)tcp eceive windows size,
  * you can change to 2K ~ 16K and must be larger than TCP RX windows size in order to avoid being overflow.
  */
 #ifndef CONFIG_USBHOST_ASIX_ETH_MAX_RX_SIZE
@@ -239,7 +231,7 @@
 #define CONFIG_USBHOST_ASIX_ETH_MAX_TX_SIZE (2048)
 #endif
 
-/* This parameter affects usb performance, and depends on (TCP_WND)tcp eceive windows size,
+/* This parameter affects usb_cherryUSB performance, and depends on (TCP_WND)tcp eceive windows size,
  * you can change to 2K ~ 16K and must be larger than TCP RX windows size in order to avoid being overflow.
  */
 #ifndef CONFIG_USBHOST_RTL8152_ETH_MAX_RX_SIZE
@@ -274,19 +266,6 @@
 #define CONFIG_USBDEV_MAX_BUS 2
 #define CONFIG_USBHOST_MAX_BUS 2
 #define CONFIG_USB_HS
-#elif CONFIG_IDF_TARGET_ESP32S31
-#define ESP_USB_HS0_BASE            0x20300000
-#define ESP_USBD_BASE               ESP_USB_HS0_BASE
-#define ESP_USBH_BASE               ESP_USB_HS0_BASE
-#define CONFIG_USBDEV_MAX_BUS 1
-#define CONFIG_USBHOST_MAX_BUS 1
-#define CONFIG_USB_HS
-#elif CONFIG_IDF_TARGET_ESP32H4
-#define ESP_USB_FS0_BASE            0x60040000
-#define ESP_USBD_BASE               ESP_USB_FS0_BASE
-#define ESP_USBH_BASE               ESP_USB_FS0_BASE
-#define CONFIG_USBDEV_MAX_BUS 1
-#define CONFIG_USBHOST_MAX_BUS 1
 #else
 #error "Unsupported SoC"
 #endif

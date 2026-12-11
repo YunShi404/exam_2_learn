@@ -17,13 +17,13 @@ extern "C" {
 #define USBOTG_MODE_OTG    2
 
 /**
- * @brief usb otg controller hardware or gpio id simulator init.
+ * @brief usb_cherryUSB otg controller hardware or gpio id simulator init.
  *
  * @return On success will return 0, and others indicate fail.
  */
 int usb_otg_init(uint8_t busid);
 /**
- * @brief usb otg controller hardware or gpio id simulator deinit.
+ * @brief usb_cherryUSB otg controller hardware or gpio id simulator deinit.
  *
  * @return On success will return 0, and others indicate fail.
  */

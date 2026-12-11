@@ -31,7 +31,7 @@ struct rp2040_pipe {
     volatile uint8_t ep0_state;
     volatile uint32_t *endpoint_control; /*!< Endpoint control register */
     volatile uint32_t *buffer_control;   /*!< Buffer control register */
-    uint8_t *data_buffer;                /*!< Buffer pointer in usb dpram */
+    uint8_t *data_buffer;                /*!< Buffer pointer in usb_cherryUSB dpram */
     uint32_t buffer_size;                /*!< Buffer size */
     usb_osal_sem_t waitsem;
     struct usbh_urb *urb;
@@ -157,7 +157,7 @@ static inline uint32_t usb_buf_ctrl_fill(struct usbh_bus *bus, uint8_t chidx, ui
     buf_ctrl |= urb->data_toggle ? USB_BUF_CTRL_DATA1_PID : USB_BUF_CTRL_DATA0_PID;
 
     if (USB_EP_DIR_IS_OUT(ep_addr)) {
-        /*!< Need to copy the data from the user buffer to the usb memory */
+        /*!< Need to copy the data from the user buffer to the usb_cherryUSB memory */
         if (urb->transfer_buffer != NULL) {
             memcpy((void *)pipe->data_buffer + buf_id * 64, (void *)urb->transfer_buffer, len);
             urb->transfer_buffer += len;
@@ -292,7 +292,10 @@ int usb_hc_init(struct usbh_bus *bus)
 
     for (uint8_t i = 0; i <= USB_HOST_INTERRUPT_ENDPOINTS; i++) {
         g_rp2040_hcd[bus->hcd.hcd_id].pipe_pool[i].waitsem = usb_osal_sem_create(0);
-        USB_ASSERT(g_rp2040_hcd[bus->hcd.hcd_id].pipe_pool[i].waitsem != NULL);
+        if (g_rp2040_hcd[bus->hcd.hcd_id].pipe_pool[i].waitsem == NULL) {
+            USB_LOG_ERR("Failed to create waitsem\r\n");
+            return -USB_ERR_NOMEM;
+        }
     }
 
     g_rp2040_hcd[bus->hcd.hcd_id].ep0_mutex = usb_osal_mutex_create();
@@ -317,7 +320,7 @@ int usb_hc_init(struct usbh_bus *bus)
         next_buffer_ptr += (64 * 2);
     }
 
-    // Reset usb controller
+    // Reset usb_cherryUSB controller
     reset_unreset_block_num_wait_blocking(RESET_USBCTRL);
 
     // Remove shared irq if it was previously added so as not to fill up shared irq slots
@@ -329,7 +332,7 @@ int usb_hc_init(struct usbh_bus *bus)
     memset(usb_hw, 0, sizeof(*usb_hw));
     memset(usbh_dpram, 0, sizeof(*usbh_dpram));
 
-    /*!< Mux the controller to the onboard usb phy */
+    /*!< Mux the controller to the onboard usb_cherryUSB phy */
     usb_hw->muxing = USB_USB_MUXING_TO_PHY_BITS | USB_USB_MUXING_SOFTCON_BITS;
 
     // Force VBUS detect so the device thinks it is plugged into a host
@@ -382,7 +385,7 @@ int usbh_roothub_control(struct usbh_bus *bus, struct usb_setup_packet *setup, u
 
     nports = CONFIG_USBHOST_MAX_RHPORTS;
     port = setup->wIndex;
-    if ((setup->bmRequestType & USB_REQUEST_RECIPIENT_MASK) == USB_REQUEST_RECIPIENT_DEVICE) {
+    if (setup->bmRequestType & USB_REQUEST_RECIPIENT_DEVICE) {
         switch (setup->bRequest) {
             case HUB_REQUEST_CLEAR_FEATURE:
                 switch (setup->wValue) {
@@ -412,7 +415,7 @@ int usbh_roothub_control(struct usbh_bus *bus, struct usb_setup_packet *setup, u
             default:
                 break;
         }
-    } else if ((setup->bmRequestType & USB_REQUEST_RECIPIENT_MASK) == USB_REQUEST_RECIPIENT_OTHER) {
+    } else if (setup->bmRequestType & USB_REQUEST_RECIPIENT_OTHER) {
         switch (setup->bRequest) {
             case HUB_REQUEST_CLEAR_FEATURE:
                 if (!port || port > nports) {
@@ -588,11 +591,6 @@ int usbh_kill_urb(struct usbh_urb *urb)
     flags = usb_osal_enter_critical_section();
 
     pipe = (struct rp2040_pipe *)urb->hcpriv;
-    if (!pipe) {
-        usb_osal_leave_critical_section(flags);
-        return -USB_ERR_INVAL;
-    }
-
     urb->errorcode = -USB_ERR_SHUTDOWN;
 
     usb_hw_clear->int_ep_ctrl = 1 << pipe->chidx;
@@ -600,8 +598,6 @@ int usbh_kill_urb(struct usbh_urb *urb)
     usb_hw_clear->buf_status = 1 << (pipe->chidx * 2 + 1);
     *pipe->endpoint_control = 0;
     *pipe->buffer_control = 0;
-
-    usb_osal_leave_critical_section(flags);
 
     if (urb->timeout) {
         usb_osal_sem_give(pipe->waitsem);
@@ -612,6 +608,8 @@ int usbh_kill_urb(struct usbh_urb *urb)
     if (urb->complete) {
         urb->complete(urb->arg, urb->errorcode);
     }
+
+    usb_osal_leave_critical_section(flags);
 
     return 0;
 }

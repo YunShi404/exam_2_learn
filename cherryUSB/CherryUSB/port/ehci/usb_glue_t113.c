@@ -24,7 +24,7 @@
 #include "interrupt.h"
 
 #if CONFIG_USBHOST_MAX_BUS != 2
-#error "t113 has 2 usb host controller"
+#error "t113 has 2 usb_cherryUSB host controller"
 #endif
 
 #if CONFIG_USB_OHCI_HCOR_OFFSET != 0x400
@@ -32,15 +32,15 @@
 #endif
 
 #if defined(CONFIG_USB_EHCI_HCOR_RESERVED_DISABLE)
-#error "t113 usb ehci register need reserved"
+#error "t113 usb_cherryUSB ehci register need reserved"
 #endif
 
 #if !defined(CONFIG_USB_EHCI_CONFIGFLAG)
-#error "t113 usb ehci has configflag register"
+#error "t113 usb_cherryUSB ehci has configflag register"
 #endif
 
 #if defined(CONFIG_USB_EHCI_ISO)
-#error "t113 usb ehci no iso register"
+#error "t113 usb_cherryUSB ehci no iso register"
 #endif
 
 #define USB0_OTG_BASE_ADDR              (0x04100000U)
@@ -174,8 +174,8 @@ void usb_hc_low_level_init(struct usbh_bus *bus)
     rt_hw_interrupt_umask(vector + 1);
 #endif
 
-    USB_LOG_DBG("usb%d vector : %d, phy : %X\n", bus->busid, vector, *(volatile rt_uint32_t *)(bus->hcd.reg_base + 0x810));
-    USB_LOG_DBG("usb%d hc low level init success\n", bus->busid);
+    USB_LOG_DBG("usb_cherryUSB%d vector : %d, phy : %X\n", bus->busid, vector, *(volatile rt_uint32_t *)(bus->hcd.reg_base + 0x810));
+    USB_LOG_DBG("usb_cherryUSB%d hc low level init success\n", bus->busid);
 }
 
 uint8_t usbh_get_port_speed(struct usbh_bus *bus, const uint8_t port)
