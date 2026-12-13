@@ -26,7 +26,6 @@ void Remote_rx(uint8_t *data, uint16_t length)
 
     if (data == NULL || length > 36 || length == 0)
     {
-        UART_data_process_over(UART_5);
         LED(200,200,0);//aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
         return;
     }
@@ -69,7 +68,7 @@ void Remote_rx(uint8_t *data, uint16_t length)
                 if (check_point > BUFFER_SIZE - 1) check_point = 0;
             }
             remote_last_rx_ms = HAL_GetTick();
-            UART_data_process_over(UART_5);
+
             return;
         }
 
@@ -77,7 +76,7 @@ void Remote_rx(uint8_t *data, uint16_t length)
         if (check_point > BUFFER_SIZE - 1) check_point = 0;
     }
     LED(200,200,0);//aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-    UART_data_process_over(UART_5);
+
 }
 
 int Get_Remote_data(remote_data_type *get_struct)

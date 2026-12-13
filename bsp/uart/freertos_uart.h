@@ -25,14 +25,23 @@ typedef struct
     volatile uint8_t TX_DMA_busy;
     uint8_t rx_buffer[2][rx_buffer_size];
     uint16_t len;
-    uint8_t rx_buffer_use ;
+    uint8_t rx_buffer_use;
     p_data_process data_process;
-    volatile uint8_t process_flag ;
-    volatile uint8_t rx_buffer_used ;
+    // volatile uint8_t process_flag ;
+    // volatile uint8_t rx_buffer_used ;
 
     volatile uint16_t uart_rx_lost ;
     volatile uint16_t uart_tx_lost ;
+
+    int8_t status;
 } Device;
+
+extern int8_t uart_error;
+extern uint16_t record_head;
+extern int16_t record[1024];
+extern uint32_t record_tick[1024];
+extern uint8_t record_id[1024];
+extern uint8_t error_count[Device_num + 1];
 
 typedef enum
 {
@@ -54,6 +63,6 @@ typedef enum
 void UART_Init(UART_ID id, UART_HandleTypeDef *huart, p_data_process data_process_x);
 int UART_DMA_Transmit(UART_ID id, uint8_t *data, uint32_t size);
 int UART_printf_Transmit(UART_ID id, const char* format, ...);
-void UART_data_process_over(UART_ID id);
+void UART_get_status(UART_ID id, Device *get_buf);
 
 #endif //EXAM_2_LEARN_FREERTOS_UART_H
