@@ -37,11 +37,11 @@ typedef struct
 } Device;
 
 extern int8_t uart_error;
-extern uint16_t record_head;
-extern int16_t record[1024];
-extern uint32_t record_tick[1024];
-extern uint8_t record_id[1024];
-extern uint8_t error_count[Device_num + 1];
+extern uint16_t uart_record_head;
+extern int16_t uart_record[1024];
+extern uint32_t uart_record_tick[1024];
+extern uint8_t uart_record_id[1024];
+extern uint8_t uart_error_count[Device_num + 1];
 
 typedef enum
 {
@@ -63,6 +63,6 @@ typedef enum
 void UART_Init(UART_ID id, UART_HandleTypeDef *huart, p_data_process data_process_x);
 int UART_DMA_Transmit(UART_ID id, uint8_t *data, uint32_t size);
 int UART_printf_Transmit(UART_ID id, const char* format, ...);
-void UART_get_status(UART_ID id, Device *get_buf);
+void UART_get_status(UART_ID id, int8_t *get_buf);
 
 #endif //EXAM_2_LEARN_FREERTOS_UART_H

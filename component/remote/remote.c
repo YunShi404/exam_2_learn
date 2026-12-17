@@ -8,6 +8,7 @@
 #include "freertos_uart.h"
 #include "led.h"
 #include "task.h"
+#include "freertos_critical.h"
 
 static remote_data_type remote_data;
 static remote_data_type error = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
@@ -87,9 +88,11 @@ int Get_Remote_data(remote_data_type *get_struct)
         return -1;
     }
 
-    taskENTER_CRITICAL();
+    UBaseType_t save_status;
+
+    save_status = freertos_enter_critical();
     *get_struct = remote_data;
-    taskEXIT_CRITICAL();
+    freertos_exit_critical(save_status);
 
     get_struct->online = (HAL_GetTick() - remote_last_rx_ms) <= 100U;
     if (get_struct->online == 0)

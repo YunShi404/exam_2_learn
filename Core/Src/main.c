@@ -135,6 +135,8 @@ int main(void)
   MX_UART5_Init();
   MX_USB_OTG_HS_PCD_Init();
   MX_OCTOSPI1_Init();
+  MX_FDCAN2_Init();
+  MX_FDCAN3_Init();
   /* USER CODE BEGIN 2 */
   LED_Init();
   Motor_Init(FDCAN_1, &hfdcan1, GM6020);

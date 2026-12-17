@@ -1,4 +1,5 @@
 #include "bsp_usb_cdc.h"
+#include "freertos_critical.h"
 
 #define CDC_IN_EP   0x81
 #define CDC_OUT_EP  0x02
@@ -150,7 +151,7 @@ static void cdc_in_callback(uint8_t busid, uint8_t ep, uint32_t nbytes)
     uint32_t send_len;
     uint8_t need_zlp = 0;
 
-    save_status = taskENTER_CRITICAL_FROM_ISR();
+    save_status = freertos_enter_critical();
 
     /* 当前 USB 发送已经完成 */
     cdc_tx_busy = 0;
@@ -195,7 +196,7 @@ static void cdc_in_callback(uint8_t busid, uint8_t ep, uint32_t nbytes)
             cdc_tx_busy = 0;
         }
 
-        taskEXIT_CRITICAL_FROM_ISR(save_status);
+        freertos_exit_critical(save_status);
         return;
     }
 
@@ -209,15 +210,15 @@ static void cdc_in_callback(uint8_t busid, uint8_t ep, uint32_t nbytes)
         need_zlp = 1;
     }
 
-    taskEXIT_CRITICAL_FROM_ISR(save_status);
+    freertos_exit_critical(save_status);
 
     if (need_zlp != 0)
     {
         if (usbd_ep_start_write(busid, ep, NULL, 0) != 0)
         {
-            save_status = taskENTER_CRITICAL_FROM_ISR();
+            save_status = freertos_enter_critical();
             cdc_tx_busy = 0;
-            taskEXIT_CRITICAL_FROM_ISR(save_status);
+            freertos_exit_critical(save_status);
         }
     }
 }
@@ -243,7 +244,7 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
 
     case USBD_EVENT_CONFIGURED:
 
-        save_status = taskENTER_CRITICAL_FROM_ISR();
+        save_status = freertos_enter_critical();
 
         /* 新连接建立，旧发送队列全部作废 */
         cdc_tx_head = 0;
@@ -253,7 +254,7 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
 
         cdc_rx_active = 0;
 
-        taskEXIT_CRITICAL_FROM_ISR(save_status);
+        freertos_exit_critical(save_status);
 
 
         usbd_ep_start_read(busid,CDC_OUT_EP,cdc_rx_buffer[cdc_rx_active],CDC_MAX_MPS);
@@ -262,7 +263,7 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
     case USBD_EVENT_RESET:
     case USBD_EVENT_DISCONNECTED:
     case USBD_EVENT_DEINIT:
-        save_status = taskENTER_CRITICAL_FROM_ISR();
+        save_status = freertos_enter_critical();
 
         /* 连接已经失效，所有 USB 收发状态清空 */
         cdc_configured = 0;
@@ -271,7 +272,7 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
         cdc_tx_busy = 0;
         cdc_rx_active = 0;
 
-        taskEXIT_CRITICAL_FROM_ISR(save_status);
+        freertos_exit_critical(save_status);
         break;
 
     default:
@@ -312,17 +313,18 @@ int usb_cdc_send(const uint8_t *data, uint32_t len)
     uint32_t used;
     uint32_t free_space;
     uint32_t send_len;
+    UBaseType_t save_status;
 
     if (data == NULL || len == 0U)
     {
         return -1;
     }
 
-    taskENTER_CRITICAL();
+    save_status = freertos_enter_critical();
 
     if (cdc_configured == 0)
     {
-        taskEXIT_CRITICAL();
+        freertos_exit_critical(save_status);
         return -2;
     }
 
@@ -336,7 +338,7 @@ int usb_cdc_send(const uint8_t *data, uint32_t len)
 
     if (len > free_space)
     {
-        taskEXIT_CRITICAL();
+        freertos_exit_critical(save_status);
         return -3;
     }
 
@@ -392,12 +394,12 @@ int usb_cdc_send(const uint8_t *data, uint32_t len)
 
             cdc_tx_busy = 0;
 
-            taskEXIT_CRITICAL();
+            freertos_exit_critical(save_status);
             return -4;
         }
     }
 
-    taskEXIT_CRITICAL();
+    freertos_exit_critical(save_status);
 
     return 1;
 }

@@ -6,6 +6,7 @@
 #include"can.h"
 #include"led.h"
 #include"task.h"
+#include "freertos_critical.h"
 
 
 
@@ -70,9 +71,11 @@ int GM6020_Get_Status(uint8_t motor_id, GM6020_motor_status *output)
         if (HAL_GetTick() - motor_status_GM6020[motor_id].tick <= 100)
         {
             motor_status_GM6020[motor_id].online = 1;
-            taskENTER_CRITICAL();
+            UBaseType_t save_status;
+
+            save_status = freertos_enter_critical();
             *output = motor_status_GM6020[motor_id];
-            taskEXIT_CRITICAL();
+            freertos_exit_critical(save_status);
             return 1;
         }
         else

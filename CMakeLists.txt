@@ -57,6 +57,8 @@ add_executable(${CMAKE_PROJECT_NAME}
         cherryUSB/CherryUSB/port/dwc2/usb_glue_st.c
 
         bsp/usb_cherryUSB/bsp_usb_cdc.c
+        bsp/tools/freertos_critical/freertos_critical.c
+
 
 )
 
@@ -116,6 +118,8 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         cherryUSB/CherryUSB/class/hub
 
         bsp/usb_cherryUSB
+
+        bsp/tools/freertos_critical
 )
 
 # Add project symbols (macros)
