@@ -139,9 +139,10 @@ int main(void)
   MX_FDCAN3_Init();
   /* USER CODE BEGIN 2 */
   LED_Init();
-  Motor_Init(FDCAN_1, &hfdcan1, GM6020);
   UART_Init(UART_5, &huart5, Remote_rx);//遥控器
-
+  CAN_init(&hfdcan1);
+  CAN_init(&hfdcan2);
+  CAN_init(&hfdcan3);
   usb_cdc_init();
   BMI088_init();
   fdb_err_t ret;

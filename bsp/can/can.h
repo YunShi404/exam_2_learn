@@ -38,7 +38,7 @@ extern int64_t can_record_id[1024];
 extern uint16_t can_record_head ;
 extern uint32_t can_error_count[CAN_NUM + 1];
 
-int CAN_init(CAN_name name,  FDCAN_HandleTypeDef *hfdcan);
+int CAN_init(FDCAN_HandleTypeDef *hfdcan);
 int CAN_add_filter(CAN_name name, uint16_t filter_goal, uint16_t filter_mask);
 int CAN_id_register(CAN_name name, uint32_t id, p_can_process callback);
 int CAN_send(CAN_name name, uint32_t message_id, uint8_t *data, uint8_t length);

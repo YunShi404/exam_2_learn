@@ -76,8 +76,12 @@ static uint8_t length_map_B(uint32_t l)
 
 
 
-int CAN_init(CAN_name name,  FDCAN_HandleTypeDef *hfdcan)
+int CAN_init(FDCAN_HandleTypeDef *hfdcan)
 {
+    CAN_name name = NAME_ERROR;
+    if (hfdcan == &hfdcan1)     name = FDCAN_1;
+    if (hfdcan == &hfdcan2)     name = FDCAN_2;
+    if (hfdcan == &hfdcan3)     name = FDCAN_3;
     if (name != FDCAN_1 && name != FDCAN_2 && name != FDCAN_3)
     {
         CAN_record_error(NAME_ERROR, -1, -109);

@@ -49,7 +49,7 @@ int BMI088_Transmit(BMI088_Device device, uint8_t address, uint8_t choice)
     }
     else
     {
-        buzzer(325, 85);
+
         return -3;
     }
 
@@ -69,7 +69,7 @@ int BMI088_Read(uint8_t device, uint8_t address)
 
         if (status != HAL_OK)
         {
-            buzzer(1500, 85);//aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
             return -1;
         }
 
@@ -89,7 +89,7 @@ int BMI088_Read(uint8_t device, uint8_t address)
 
         if (status != HAL_OK)
         {
-            buzzer(1500, 85);//aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
             return -2;
         }
 
@@ -101,7 +101,7 @@ int BMI088_Read(uint8_t device, uint8_t address)
     }
     else
     {
-        buzzer(325, 85);//aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
         return -3;
     }
 
@@ -110,18 +110,18 @@ int BMI088_Read(uint8_t device, uint8_t address)
 
 int BMI088_update(BMI088_Data_t *output)
 {
-    if (output == NULL || !BMI088_Read(ACC, 0x92) || !BMI088_Read(GYRO, 0x82))
+    if (output == NULL || BMI088_Read(ACC, 0x92)!=1 || BMI088_Read(GYRO, 0x82)!=1)
     {
-        buzzer(325, 85);//aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
         return -1;
     }
 
 
-    output->accel_g[0] = ACC_origin_data[0]/5460.0f;
+    output->accel_g[0] = ACC_origin_data[0]/5460.0f;//单位g
     output->accel_g[1] = ACC_origin_data[1]/5460.0f;
     output->accel_g[2] = ACC_origin_data[2]/5460.0f;
 
-    output->gyro_dps[0] = GYRO_origin_data[0]/16.384f;
+    output->gyro_dps[0] = GYRO_origin_data[0]/16.384f;//单位°/s
     output->gyro_dps[1] = GYRO_origin_data[1]/16.384f;
     output->gyro_dps[2] = GYRO_origin_data[2]/16.384f;
 
@@ -149,7 +149,6 @@ int BMI088_init(void)
     }
     else
     {
-        buzzer(325, 85);//aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
         return -1;
     }
 }
