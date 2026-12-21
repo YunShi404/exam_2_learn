@@ -144,6 +144,7 @@ int main(void)
   CAN_init(&hfdcan2);
   CAN_init(&hfdcan3);
   usb_cdc_init();
+  Motor_information_pre_and_init();
   BMI088_init();
   fdb_err_t ret;
   ret = fdb_kvdb_init(&g_kvdb, "waiting_for_rename", W25Q64_KVDB_PART_NAME, NULL, NULL);

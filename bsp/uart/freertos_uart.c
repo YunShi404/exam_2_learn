@@ -51,6 +51,7 @@ static void UART_record_error(UART_ID id, int16_t error)
 //初始化函数：注册串口
 void UART_Init(UART_ID id, UART_HandleTypeDef *huart, p_data_process data_process_x)
 {
+
     Device_List[id].huart = huart;
     Device_List[id].TX_DMA_busy = 0;
     Device_List[id].TX_BUF_head = 0;

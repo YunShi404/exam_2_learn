@@ -10,13 +10,16 @@
 
 
 
-
+#define MAX_GROUP_MEMBER_NUM 4//GM6020_1234的4个
+#define MAX_SINGLE_DATA_LENGTH 2//都是两个字节的控制
+#define SEND_BUF_LENGTH 8
 #define NOT_ONLINE_JUDGE_TIME 100
+
 
 #define MOTOR_NUM 7
 #define GROUP_NUM 4
 
-#define MAX_GROUP_MEMBER_NUM 4//GM6020_1234的4个
+
 
 
 typedef enum
@@ -47,7 +50,9 @@ typedef struct
     uint8_t data_length;
     Motor_name group_member[MAX_GROUP_MEMBER_NUM];
     uint8_t group_member_registered_num;
+
 }Motor_group_struct;
+
 
 typedef struct
 {
@@ -56,6 +61,12 @@ typedef struct
     CAN_name can_name;
     uint32_t recieve_id;
     p_can_process rx_callback;
+    uint8_t data_length;
+    uint8_t data_position[MAX_SINGLE_DATA_LENGTH];
+    uint8_t order_index;//1:高位在前，2:低位在前
+    int32_t upper_limit[GROUP_NUM + 1];
+    int32_t lower_limit[GROUP_NUM + 1];
+
 
     //返回数据
     uint16_t raw_angle;
