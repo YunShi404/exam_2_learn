@@ -22,6 +22,7 @@ uint8_t uart_error_count[Device_num + 1] = {0};
 
 static void UART_record_error(UART_ID id, int16_t error)
 {
+    UBaseType_t save_status = freertos_enter_critical();
     if (error != -5)
     {
         if (id >= 1 && id <= Device_num)
@@ -43,7 +44,7 @@ static void UART_record_error(UART_ID id, int16_t error)
             uart_record_id[uart_record_head] = 0;
         }
     }
-
+    freertos_exit_critical(save_status);
 
 
 }

@@ -7,7 +7,7 @@
 
 #include <stdint.h>
 
-#define BUFFER_SIZE 72
+#define BUFFER_SIZE 36
 
 typedef struct
 {
@@ -20,10 +20,9 @@ typedef struct
     uint8_t sw2;
 
     uint8_t online;
+    int16_t last_online;//仅用于辅助离线状态的记录
 
-    /* 临时诊断字段：确认串口事件的长度和原始字节。 */
-    uint16_t last_length;
-    uint8_t raw[18];
+    int16_t status;
 }remote_data_type;
 
 
