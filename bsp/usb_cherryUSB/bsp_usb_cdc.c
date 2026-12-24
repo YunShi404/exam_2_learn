@@ -80,7 +80,7 @@ static const char language_id[] = {
 
 static const char *string_descriptors[] = {
     language_id,    /* 索引 0：语言 ID，0x0409 表示英文美国 */
-    "Li Changyu",   /* 索引 1：制造商 */
+    "YunShi",   /* 索引 1：制造商 */
     "USB CDC",      /* 索引 2：产品名 */
     "0001"          /* 索引 3：序列号 */
 };

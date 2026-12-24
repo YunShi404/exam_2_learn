@@ -1737,8 +1737,7 @@ void fdb_kvdb_control(fdb_kvdb_t db, int cmd, void *arg)
  *
  * @return result
  */
-fdb_err_t fdb_kvdb_init(fdb_kvdb_t db, const char *name, const char *path, struct fdb_default_kv *default_kv,
-        void *user_data)
+fdb_err_t fdb_kvdb_init(fdb_kvdb_t db, const char *name, const char *path, struct fdb_default_kv *default_kv, void *user_data)
 {
     fdb_err_t result = FDB_NO_ERR;
     struct kvdb_sec_info sector;

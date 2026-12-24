@@ -22,7 +22,6 @@ void Attitude_Reset(Attitude *attitude)
 {
     if (attitude == NULL)
     {
-        LED(0,200,200);
         return;
     }
 
@@ -53,7 +52,7 @@ void Attitude_Init(Attitude *attitude)
 
     for (uint16_t i = 0; i < 100; i++)
     {
-        if (BMI088_update(&sample))
+        if (BMI088_update(&sample) == 1)
         {
             gyro_bias[0] += sample.gyro_dps[0];
             gyro_bias[1] += sample.gyro_dps[1];
@@ -72,15 +71,11 @@ void Attitude_Init(Attitude *attitude)
     }
 }
 
-void Attitude_Update(Attitude *attitude,
-                     const float gyro_dps[3],
-                     const float accel_g[3],
-                     float dt)
+void Attitude_Update(Attitude *attitude, const float gyro_dps[3], const float accel_g[3], float dt)
 {
     if (attitude == NULL || gyro_dps == NULL ||
         accel_g == NULL || dt <= 0.0f)
     {
-        LED(0,200,200);
         return;
     }
 

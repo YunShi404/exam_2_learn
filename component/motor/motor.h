@@ -80,6 +80,12 @@ typedef struct
     int16_t last_status;//只是为了给离线记录用的
 }Motor_struct;
 
+
+extern int16_t Motor_record[1024];
+extern uint32_t Motor_record_tick[1024];
+extern int16_t Motor_record_motor[1024];
+extern uint16_t Motor_record_head;
+
 void Motor_information_pre_and_init(void);
 void Motor_register(Motor_name motor_name, CAN_name can_name, Motor_group_name group_name);
 void Motor_writein(Motor_name motor_name, int16_t output);

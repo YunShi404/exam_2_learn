@@ -25,6 +25,9 @@ typedef struct
     int16_t status;
 }remote_data_type;
 
+extern int16_t remote_record[1024];
+extern uint32_t remote_record_tick[1024];
+extern uint16_t remote_record_head;
 
 void Remote_rx(uint8_t *data, uint16_t length);
 int Get_Remote_data(remote_data_type *get_struct);
