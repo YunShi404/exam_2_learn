@@ -140,6 +140,7 @@ int main(void)
   /* USER CODE BEGIN 2 */
   LED_Init();
   UART_Init(UART_5, &huart5, Remote_rx);//遥控器
+  UART_Init(UART_1, &huart1, NULL);
   CAN_init(&hfdcan1);
   CAN_init(&hfdcan2);
   CAN_init(&hfdcan3);

@@ -1,0 +1,8 @@
+//
+// Created by 30547 on 2026/12/26.
+//
+
+#ifndef EXAM_2_LEARN_BUZZER_MUSIC_H
+#define EXAM_2_LEARN_BUZZER_MUSIC_H
+
+#endif //EXAM_2_LEARN_BUZZER_MUSIC_H

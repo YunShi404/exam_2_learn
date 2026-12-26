@@ -58,6 +58,8 @@ add_executable(${CMAKE_PROJECT_NAME}
 
         bsp/usb_cherryUSB/bsp_usb_cdc.c
         bsp/tools/freertos_critical/freertos_critical.c
+        ？/buzzer_music/buzzer_music.c
+        ？/buzzer_music/buzzer_music.h
 
 
 )
