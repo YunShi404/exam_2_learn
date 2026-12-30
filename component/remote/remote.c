@@ -60,8 +60,8 @@ void Remote_rx(uint8_t *data, uint16_t length)
         check.ch2 = (buffer[(check_point + 2) % BUFFER_SIZE] >> 6| buffer[(check_point + 3) % BUFFER_SIZE] << 2 | buffer[(check_point + 4) % BUFFER_SIZE] << 10) & 0x7FF;
         check.ch3 = (buffer[(check_point + 4) % BUFFER_SIZE] >> 1 | buffer[(check_point + 5) % BUFFER_SIZE] << 7) & 0x7FF;
 
-        check.sw1 = (buffer[(check_point + 5) % BUFFER_SIZE] >> 4) & 0x3;
-        check.sw2 = (buffer[(check_point + 5) % BUFFER_SIZE] >> 6) & 0x3;
+        check.sw1 = (buffer[(check_point + 5) % BUFFER_SIZE] >> 6) & 0x3;
+        check.sw2 = (buffer[(check_point + 5) % BUFFER_SIZE] >> 4) & 0x3;
 
         if (check.ch0 >= 364 && check.ch0 <= 1684 && check.ch1 >= 364 && check.ch1 <= 1684 && check.ch2 >= 364 && check.ch2 <= 1684 && check.ch3 >= 364 && check.ch3 <= 1684 && check.sw1 >= 1 && check.sw1 <= 3 && check.sw2 >= 1 && check.sw2 <= 3)
         {
